@@ -164,6 +164,7 @@
                     <a class="ntc-dropdown-link" href="{{ route('reports.due_reports') }}">📊 Customer Due Report</a>
                     <a class="ntc-dropdown-link" href="{{ route('reports.supplier_payment') }}">📊 Supplier Due Report</a>
                     <a class="ntc-dropdown-link" href="{{ route('supplier.payment.index') }}">☰ Supplier Payments List</a>
+                    <a class="ntc-dropdown-link" href="{{ route('customer-payment.index') }}">☰ Customer Payments List</a>
                     <a class="ntc-dropdown-link" href="{{ route('expense.index') }}">ℹ️ Expense Details</a>
                     <a class="ntc-dropdown-link" href="{{ route('expense.reportform') }}">🔎 Search Expense Report</a>
                 </div>

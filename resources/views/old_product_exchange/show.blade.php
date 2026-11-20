@@ -544,7 +544,7 @@
                                 <tr>
 
                                     <th style="width:60%;">
-                                        Customer Given Value
+                                        Customer Given Value/ গ্রাহককে প্রদত্ত মূল্য
                                     </th>
 
                                     <td class="text-end">
@@ -561,7 +561,7 @@
                                 <tr>
 
                                     <th>
-                                        Customer Taken Value
+                                        Customer Taken Value/ গ্রাহক হতে প্রাপ্ত মূল্য
                                     </th>
 
                                     <td class="text-end">
@@ -578,7 +578,7 @@
                                 <tr>
 
                                     <th>
-                                        Value Difference
+                                        Value Difference/ মূল্যের পার্থক্য
                                     </th>
 
                                     <td class="text-end">
@@ -595,7 +595,7 @@
                                 <tr>
 
                                     <th>
-                                        Customer Given Weight
+                                        Customer Given Weight/ গ্রাহক কর্তৃক প্রদত্ত ওজন
                                     </th>
 
                                     <td class="text-end">
@@ -612,7 +612,7 @@
                                 <tr>
 
                                     <th>
-                                        Customer Taken Weight
+                                        Customer Taken Weight/ গ্রাহকের পরিমাপকৃত ওজন
                                     </th>
 
                                     <td class="text-end">
@@ -629,7 +629,7 @@
                                 <tr>
 
                                     <th>
-                                        Weight Difference
+                                        Weight Difference/ ওজনের পার্থক্য
                                     </th>
 
                                     <td class="text-end">
@@ -646,7 +646,7 @@
                                 <tr>
 
                                     <th>
-                                        Weight Rate / KG
+                                        Weight Rate (BDT/KG) প্রতি কেজি ওজনের মূল্য
                                     </th>
 
                                     <td class="text-end">
@@ -663,7 +663,7 @@
                                 <tr>
 
                                     <th>
-                                        Weight Adjustment
+                                        Weight Adjustment/ ওজনের সমন্বয়
                                     </th>
 
                                     <td class="text-end">
@@ -680,7 +680,7 @@
                                 <tr>
 
                                     <th>
-                                        Exchange Fee
+                                        Exchange Fee/ এক্সচেঞ্জ ফি
                                     </th>
 
                                     <td class="text-end">
@@ -711,7 +711,7 @@
                 <div class="card-header bg-dark text-white">
 
                     <strong>
-                        💰 Final Settlement
+                        💰 Final Settlement/ 
                     </strong>
 
                 </div>
@@ -723,7 +723,7 @@
                         <div class="alert alert-danger mb-0">
 
                             <div class="fs-5">
-                                Customer Pay
+                                Customer Pay/ গ্রাহকের অর্থপ্রদান
                             </div>
 
                             <div class="display-6 fw-bold">
@@ -742,7 +742,7 @@
                         <div class="alert alert-success mb-0">
 
                             <div class="fs-5">
-                                Customer Receive
+                                Customer Receive/ গ্রাহকের প্রাপ্তি
                             </div>
 
                             <div class="display-6 fw-bold">

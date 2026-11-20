@@ -17,19 +17,22 @@
             <thead>
                 <tr>
                     <th>Invoice</th>
+                    <th>Customer</th>
                     <th>Old Product</th>
                     <th>New Product</th>
                     <th>Qty</th>
                     <th>Price</th>
                     <th>Total</th>
-                    <th>Replacement Fee</th>
-                    <th>Action</th>
+                    <th>Repl. Fee</th>
+                    <th style="width: 200px;">Action</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($replacements as $r)
                 <tr>
                     <td>{{ $r->sale->invoice_no }}</td>
+                    <td><p>{{ $r->customer->customer_name ?? 'N/A' }}</p>
+                        <p>{{ $r->customer->mobile ?? 'N/A' }}</p></td>
                     <td>{{ $r->oldProduct->product_name }}</td>
                     <td>{{ $r->newProduct->product_name }}</td>
                     <td>{{ $r->qty }}</td>

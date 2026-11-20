@@ -105,23 +105,32 @@
                     <table>
                         <tr>
                             <th>Product Name</th>
-                            <td>{{ $replacement->oldSaleDetail?->product?->product_name ?? '-' }}</td>
+                            <td>
+                                {{ $replacement->oldProduct?->product_name ?? 'N/A' }}
+                            </td>
                         </tr>
+
                         <tr>
                             <th>Quantity</th>
                             <td>
-                                {{ $replacement->oldSaleDetail?->qty ?? '-' }}
+                                {{ $oldSaleDetail?->qty ?? '-' }}
                                 |
-                                {{ $replacement->oldSaleDetail?->unit ?? '-' }}
+                                {{ $oldSaleDetail?->unit ?? '-' }}
                             </td>
                         </tr>
+
                         <tr>
                             <th>Price</th>
-                            <td>{{ number_format($replacement->oldSaleDetail?->price ?? 0, 2) }}</td>
+                            <td>
+                                {{ number_format((float) ($oldSaleDetail?->price ?? 0), 2) }}
+                            </td>
                         </tr>
+
                         <tr>
                             <th>Total</th>
-                            <td>{{ number_format($replacement->oldSaleDetail?->total ?? 0, 2) }}</td>
+                            <td>
+                                {{ number_format((float) ($oldSaleDetail?->total ?? 0), 2) }}
+                            </td>
                         </tr>
                     </table>
 

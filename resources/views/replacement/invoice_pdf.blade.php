@@ -163,7 +163,7 @@
     <h3>Old Product</h3>
     <table>
         <tr>
-            <th>Product Name</th>
+            <th>Old Product Name</th>
             <td>{{ $oldSaleDetail?->product?->product_name ?? '-' }}</td>
         </tr>
         <tr>
@@ -192,15 +192,15 @@
     </tr>
     <tr>
         <th>Price</th>
-        <td class="text-right">{{ number_format($replacement->price ?? 0, 2) }}</td>
+        <td style="text-right">{{ number_format($replacement->price ?? 0, 2) }}</td>
     </tr>
     <tr>
         <th>Total</th>
-        <td class="text-right">{{ number_format($replacement->total ?? 0, 2) }}</td>
+        <td style="text-right">{{ number_format($replacement->total ?? 0, 2) }}</td>
     </tr>
     <tr>
         <th>Replacement Fee</th>
-        <td class="text-right">{{ number_format($replacement->replaceMent_fee ?? 0, 2) }}</td>
+        <td style="text-right">{{ number_format($replacement->replaceMent_fee ?? 0, 2) }}</td>
     </tr>
 </table>
 

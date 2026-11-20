@@ -4,129 +4,40 @@
     <meta charset="UTF-8">
 
     <style>
-        @page {
-            margin: 12mm 10mm 15mm 10mm;
-        }
-
         body {
             font-family: solaimanlipi;
-            font-size: 11pt;
-            color: #222;
+            font-size: 12px;
+            line-height: 1.6;
         }
 
-        .header {
-            text-align: center;
-            border-bottom: 2px solid #333;
-            padding-bottom: 10px;
-            margin-bottom: 15px;
+        table {
+            width: 100%;
+            border-collapse: collapse;
         }
 
-        .logo {
-            height: 65px;
-            margin-bottom: 5px;
+        th,
+        td {
+            font-family: solaimanlipi;
+            border: 1px solid #000;
+            padding: 5px;
         }
 
-        .company-name {
-            font-size: 19pt;
+        th {
             font-weight: bold;
-            margin: 0;
+            text-align: center;
         }
 
-        .company-info {
-            font-size: 10pt;
+        .text-center {
+            text-align: center;
+        }
+
+        .text-right {
+            text-align: right;
+        }
+        .company-header {
+            text-align: center;
+            font-family: solaimanlipi;
             line-height: 1.5;
-        }
-
-        .report-title {
-            text-align: center;
-            font-size: 16pt;
-            font-weight: bold;
-            margin: 15px 0;
-        }
-
-        .customer-box {
-            border: 1px solid #777;
-            padding: 8px 12px;
-            margin-bottom: 15px;
-            background-color: #f7f7f7;
-        }
-
-        .customer-box table {
-            width: 100%;
-        }
-
-        .customer-box td {
-            padding: 3px;
-        }
-
-        table.transaction-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .transaction-table th,
-        .transaction-table td {
-            border: 1px solid #777;
-            padding: 6px 5px;
-            font-size: 10pt;
-        }
-
-        .transaction-table th {
-            background-color: #e8e8e8;
-            font-weight: bold;
-            text-align: center;
-        }
-
-        .center {
-            text-align: center;
-        }
-
-        .right {
-            text-align: right;
-        }
-
-        .summary {
-            width: 55%;
-            margin-left: auto;
-            margin-top: 15px;
-            border-collapse: collapse;
-        }
-
-        .summary td {
-            border: 1px solid #777;
-            padding: 7px;
-        }
-
-        .summary .label {
-            font-weight: bold;
-            background-color: #f0f0f0;
-        }
-
-        .due {
-            font-weight: bold;
-            font-size: 12pt;
-        }
-
-        .footer {
-            margin-top: 35px;
-            width: 100%;
-        }
-
-        .footer td {
-            text-align: center;
-            width: 33%;
-            padding-top: 25px;
-        }
-
-        .signature-line {
-            border-top: 1px solid #333;
-            padding-top: 5px;
-        }
-
-        .print-date {
-            text-align: right;
-            font-size: 9pt;
-            margin-top: 15px;
         }
     </style>
 </head>
@@ -143,18 +54,12 @@
             base64_encode(file_get_contents($logoPath));
     }
 
-    $companyName = $company->company_name_bn
-        ?? $company->company_name
-        ?? $company->name
-        ?? 'কোম্পানির নাম';
-
+    $companyName = $company->company_name_bn ?? $company->company_name ?? $company->name ?? 'কোম্পানির নাম';
     $companyAddress = $company->address ?? '';
     $companyPhone = $company->phone ?? '';
     $companyEmail = $company->email ?? '';
-
     $customerName = $customer->customer_name ?? '';
     $customerMobile = $customer->mobile ?? '';
-
     $paymentMethodName = function ($method) {
         $methods = [
             'cash' => 'নগদ',
@@ -168,32 +73,47 @@
     };
 @endphp
 
-{{-- Company Header --}}
-<div class="header">
 
-    @if($logoBase64)
-        <img src="{{ $logoBase64 }}" class="logo">
+{{-- ========================================================
+     COMPANY INFORMATION
+======================================================== --}}
+
+<div class="company-header">
+
+    {{-- Company Logo --}}
+    @if(!empty($company->logo))
+        <div class="company-logo">
+            <img src="{{ public_path('images/logo.png') }}"
+                 style="width: 80px; height: auto;">
+        </div>
     @endif
 
-    <div class="company-name">
-        {{ $companyName }}
-    </div>
+    {{-- Company Name --}}
+    <h2>
+        {{ $company->company_name_bn ?? $company->company_name ?? 'কোম্পানির নাম' }}
+    </h2>
 
-    <div class="company-info">
-        @if($companyAddress)
-            ঠিকানা: {{ $companyAddress }}<br>
-        @endif
+    {{-- Company Address --}}
+    <p>
+        {{ $company->address_bn ?? $company->address ?? '' }}
+    </p>
 
-        @if($companyPhone)
-            মোবাইল: {{ $companyPhone }}
-        @endif
+    {{-- Company Mobile --}}
+    <p>
+        মোবাইল:
+        {{ $company->phone ?? $company->mobile ?? '' }}
+    </p>
 
-        @if($companyEmail)
-            | ইমেইল: {{ $companyEmail }}
-        @endif
-    </div>
+    {{-- Company Email --}}
+    <p>
+        ইমেইল:
+        {{ $company->email ?? '' }}
+    </p>
 
 </div>
+
+<hr>
+
 
 {{-- Report Title --}}
 <div class="report-title">

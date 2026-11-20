@@ -48,7 +48,6 @@ class ProfitlossController extends Controller
 
                 DB::raw('COALESCE(purchase_data.total_qty,0) as purchase_qty'),
                 DB::raw('COALESCE(purchase_data.total_amount,0) as purchase_amount'),
-
                 DB::raw('COALESCE(sd.total_qty,0) as sale_qty'),
                 DB::raw('COALESCE(sd.total_amount,0) as sale_amount'),
 

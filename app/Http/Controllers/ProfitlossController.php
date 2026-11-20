@@ -11,452 +11,190 @@ use Mpdf\Config\FontVariables;
 
 class ProfitlossController extends Controller
 {
-    public function index()
+    private function buildReport(Request $request): array
     {
-        $reports = DB::table('products as p')
-            /*
-
-            Purchase (Minus Return)
-
-            */
-            ->leftJoin(DB::raw('(
-                SELECT 
-                    pd.product_id,
-                    SUM(pd.qty) - COALESCE(SUM(pri.qty),0) AS total_qty,
-                    SUM(pd.qty * pd.price) - COALESCE(SUM(pri.qty * pri.price),0) AS total_amount
-                FROM purchase_details pd
-                LEFT JOIN purchase_return_items pri
-                    ON pd.product_id = pri.product_id
-                GROUP BY pd.product_id
-            ) as purchase_data'), 'p.id', '=', 'purchase_data.product_id')
-
-            /*
-
-            Sale
-
-            */
-            ->leftJoin(DB::raw('(
-                SELECT 
-                    product_id,
-                    SUM(qty) as total_qty,
-                    SUM(qty * price) as total_amount
-                FROM sale_details
-                GROUP BY product_id
-            ) as sd'), 'p.id', '=', 'sd.product_id')
-
-            ->select(
-                'p.id',
-                'p.product_name',
-                DB::raw('COALESCE(purchase_data.total_qty,0) as purchase_qty'),
-                DB::raw('COALESCE(purchase_data.total_amount,0) as purchase_amount'),
-                DB::raw('COALESCE(sd.total_qty,0) as sale_qty'),
-                DB::raw('COALESCE(sd.total_amount,0) as sale_amount'),
-                DB::raw('COALESCE(sd.total_amount,0) - COALESCE(purchase_data.total_amount,0) as profit_loss')
-            )
-            ->orderBy('p.product_name')
-            ->get();
-
-        /*
-
-        Overall Summary
-
-        */
-        $total_purchase = DB::table('purchase_details as pd')
-            ->leftJoin('purchase_return_items as pri', 'pd.product_id', '=', 'pri.product_id')
-            ->select(DB::raw('
-                SUM(pd.qty * pd.price) - COALESCE(SUM(pri.qty * pri.price),0) as total
-            '))
-            ->value('total');
-
-        $total_sale = DB::table('sale_details')
-            ->select(DB::raw('SUM(qty * price) as total'))
-            ->value('total');
-
-        $net_profit = ($total_sale ?? 0) - ($total_purchase ?? 0);
-
-        return view('ProfitLos.profitlos', compact(
-            'reports',
-            'total_purchase',
-            'total_sale',
-            'net_profit'
-        ));
-    }
-
-    
-    public function profitLossReport(Request $request)
-    {
-        $startDate = Carbon::parse(
-            $request->start_date ?? now()->startOfMonth()
-        )->startOfDay();
-
-        $endDate = Carbon::parse(
-            $request->end_date ?? now()->endOfMonth()
-        )->endOfDay();
-
-        /*
-        |--------------------------------------------------------------------------
-        | NEW PRODUCT SALES
-        |--------------------------------------------------------------------------
-        */
-        $newProductsRaw = DB::table('sale_details as sd')
+        $startDate = Carbon::parse($request->input('start_date', now()->startOfMonth()->toDateString()))->startOfDay();
+        $endDate = Carbon::parse($request->input('end_date', now()->endOfMonth()->toDateString()))->endOfDay();
+        $saleLines = DB::table('sale_details as sd')
             ->join('sales as s', 's.id', '=', 'sd.sale_id')
             ->join('products as p', 'p.id', '=', 'sd.product_id')
-            ->whereBetween('s.sale_date', [$startDate, $endDate])
-            ->select(
-                'sd.product_id',
-                'p.product_name',
-                'sd.qty',
-                'sd.price as sale_price',
-                'sd.total as sale_total',
-                's.sale_date',
+            ->whereBetween('s.sale_date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->select('sd.id', 'sd.product_id', 'p.product_name', 'sd.qty', 'sd.price as sale_price',
+                'sd.total as line_total', 's.id as sale_id', 's.sale_date', 's.subtotal as invoice_subtotal',
+                's.discount_amount as invoice_discount')
+            ->orderBy('s.sale_date')->orderBy('sd.id')->get();
 
-                DB::raw("
-                (
-                    SELECT
+        $costCache = [];
+        $newProducts = $saleLines->groupBy('product_id')->map(function ($lines) use (&$costCache) {
+            $first = $lines->first();
+            $qty = 0.0; $sale = 0.0; $cost = 0.0; $saleBeforeDiscount = 0.0; $discount = 0.0;
 
-                        pd.price
+            foreach ($lines as $line) {
+                $lineQty = (float) $line->qty;
+                $lineGross = (float) $line->line_total;
+                $invoiceSubtotal = (float) $line->invoice_subtotal;
+                $invoiceDiscount = (float) $line->invoice_discount;
+                $lineDiscount = $invoiceSubtotal > 0 ? $invoiceDiscount * ($lineGross / $invoiceSubtotal) : 0;
+                $netLineSale = $lineGross - $lineDiscount;
 
-                        +
+                $cacheKey = $line->product_id . '|' . $line->sale_date;
+                if (!array_key_exists($cacheKey, $costCache)) {
+                    $costCache[$cacheKey] = $this->weightedAverageCost((int) $line->product_id, $line->sale_date);
+                }
+                $unitCost = $costCache[$cacheKey];
 
-                        (
-                            IFNULL(pu.shipping_amount,0)
+                $qty += $lineQty;
+                $saleBeforeDiscount += $lineGross;
+                $discount += $lineDiscount;
+                $sale += $netLineSale;
+                $cost += $lineQty * $unitCost;
+            }
 
-                            *
+            return (object) [
+                'product_id' => $first->product_id,
+                'product_name' => $first->product_name,
+                'total_qty' => $qty,
+                'purchase_price' => $qty > 0 ? $cost / $qty : 0,
+                'sale_price' => $qty > 0 ? $sale / $qty : 0,
+                'total_cost' => $cost,
+                'total_sale_without_discount' => $saleBeforeDiscount,
+                'product_discount' => 0,
+                'sale_discount' => $discount,
+                'total_sale' => $sale,
+                'profit_without_discount' => $saleBeforeDiscount - $cost,
+                'profit_loss' => $sale - $cost,
+            ];
+        })->values();
 
-                            ((pd.qty * pd.price) /
-
-                            NULLIF(
-                                (
-                                    SELECT SUM(pd2.qty * pd2.price)
-                                    FROM purchase_details pd2
-                                    WHERE pd2.purchase_id = pu.id
-                                ),
-                                0
-                            ))
-
-                        )
-
-                        /
-
-                        NULLIF(pd.qty,0)
-
-                    FROM purchase_details pd
-                    INNER JOIN purchases pu
-                        ON pu.id = pd.purchase_id
-
-                    WHERE pd.product_id = sd.product_id
-                    AND pu.date <= s.sale_date
-
-                    ORDER BY pu.date DESC,
-                            pd.id DESC
-
-                    LIMIT 1
-
-                ) as actual_cost_price
-                ")
-            )
-            ->get();
-
-        /*
-        |--------------------------------------------------------------------------
-        | GROUP PRODUCT
-        |--------------------------------------------------------------------------
-        */
-        $newProducts = $newProductsRaw
-            ->groupBy('product_id')
-            ->map(function ($items) {
-
-                $first = $items->first();
-
-                $totalQty = $items->sum('qty');
-
-                $totalSale = $items->sum('sale_total');
-
-                $totalCost = $items->sum(function ($row) {
-
-                    return $row->qty *
-                        ($row->actual_cost_price ?? 0);
-
-                });
-
-                return (object) [
-
-                    'product_name' => $first->product_name,
-
-                    'total_qty' => $totalQty,
-
-                    'purchase_price' => round(
-                        $items->avg('actual_cost_price'),
-                        2
-                    ),
-
-                    'sale_price' => round(
-                        $items->avg('sale_price'),
-                        2
-                    ),
-
-                    'total_cost' => $totalCost,
-
-                    'total_sale' => $totalSale,
-
-                    'profit_loss' => $totalSale - $totalCost,
-
-                ];
-            })
-            ->values();
-
-        /*
-        |--------------------------------------------------------------------------
-        | OLD PRODUCT
-        |--------------------------------------------------------------------------
-        */
         $oldProducts = DB::table('old_product_sale_details as osd')
             ->join('old_product_sales as os', 'os.id', '=', 'osd.sale_id')
             ->join('old_products as op', 'op.id', '=', 'osd.old_product_id')
-            ->whereBetween('os.sale_date', [$startDate, $endDate])
-            ->select(
-                'op.product_name',
-
+            ->whereBetween('os.sale_date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->select('osd.old_product_id', 'op.product_name',
                 DB::raw('SUM(osd.qty) as total_qty'),
-
                 DB::raw('SUM(osd.qty * osd.buy_price) as total_cost'),
-
                 DB::raw('SUM(osd.subtotal) as total_sale'),
-
                 DB::raw('AVG(osd.buy_price) as purchase_price'),
+                DB::raw('AVG(osd.price) as sale_price'))
+            ->groupBy('osd.old_product_id', 'op.product_name')->get()
+            ->map(function ($row) {
+                $row->total_sale_without_discount = (float) $row->total_sale;
+                $row->product_discount = 0;
+                $row->sale_discount = 0;
+                $row->profit_without_discount = (float) $row->total_sale - (float) $row->total_cost;
+                $row->profit_loss = $row->profit_without_discount;
+                return $row;
+            });
 
-                DB::raw('AVG(osd.price) as sale_price'),
+        $expenses = (float) DB::table('expenses')
+            ->whereBetween('expense_date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->sum('total');
 
-                DB::raw('SUM(osd.subtotal) - SUM(osd.qty * osd.buy_price) as profit_loss')
-            )
-            ->groupBy('op.product_name')
-            ->get();
-
-        /*
-        |--------------------------------------------------------------------------
-        | EXPENSES
-        |--------------------------------------------------------------------------
-        */
-        $expenses = DB::table('expenses')
-        ->whereBetween('expense_date', [$startDate, $endDate])
-        ->sum('total');
-
-    $transport = DB::table('purchases')
-        ->whereBetween('date', [$startDate, $endDate])
-        ->sum('shipping_amount');
-
-    $totalSale = $newProducts->sum('total_sale')
-        + $oldProducts->sum('total_sale');
-
-    $totalCost = $newProducts->sum('total_cost')
-        + $oldProducts->sum('total_cost');
-
-    /*
-    |--------------------------------------------------------------------------
-    | IMPORTANT
-    |--------------------------------------------------------------------------
-    | Shipping already included in product cost
-    | therefore expense table contains ONLY daily expense
-    |--------------------------------------------------------------------------
-    */
-
-    $grossProfit = $totalSale - $totalCost;
-
-    $totalExpense = $expenses;
-
-    $netProfit = $grossProfit - $expenses;
-
-        /*
-        |--------------------------------------------------------------------------
-        | TOTAL
-        |--------------------------------------------------------------------------
-        */
-        $totalSale =
-            $newProducts->sum('total_sale')
-            +
-            $oldProducts->sum('total_sale');
-
-        $totalCost =
-            $newProducts->sum('total_cost')
-            +
-            $oldProducts->sum('total_cost');
-
+        // Informational only: purchase freight is already capitalized into product unit cost.
+        $transport = (float) DB::table('purchases')
+            ->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->sum('shipping_amount');
+        $totalSale = (float) $newProducts->sum('total_sale') + (float) $oldProducts->sum('total_sale');
+        $totalSaleWithoutDiscount = (float) $newProducts->sum('total_sale_without_discount') + (float) $oldProducts->sum('total_sale_without_discount');
+        $totalDiscount = (float) $newProducts->sum('sale_discount');
+        $totalCost = (float) $newProducts->sum('total_cost') + (float) $oldProducts->sum('total_cost');
         $grossProfit = $totalSale - $totalCost;
+        $grossProfitWithoutDiscount = $totalSaleWithoutDiscount - $totalCost;
+        $netProfit = $grossProfit - $expenses;
 
-        $netProfit =
-            $grossProfit
-            -
-            $expenses;
-
-        return view(
-            'reports.profit_loss',
-            compact(
-                'startDate',
-                'endDate',
-                'newProducts',
-                'oldProducts',
-                'expenses',
-                'transport',
-                'totalSale',
-                'totalCost',
-                'grossProfit',
-                'netProfit'
-            )
-        );
+        return compact('startDate', 'endDate', 'newProducts', 'oldProducts', 'expenses', 'transport',
+            'totalSale', 'totalSaleWithoutDiscount', 'totalDiscount', 'totalCost', 'grossProfit',
+            'grossProfitWithoutDiscount', 'netProfit');
     }
 
+    private function weightedAverageCost(int $productId, string $asOfDate): float
+    {
+        $purchaseRows = DB::table('purchase_details as pd')
+            ->join('purchases as pu', 'pu.id', '=', 'pd.purchase_id')
+            ->where('pd.product_id', $productId)
+            ->whereDate('pu.date', '<=', $asOfDate)
+            ->select('pd.qty', 'pd.price', 'pd.total', 'pu.subtotal', 'pu.shipping_amount', 'pu.Invoice_no')
+            ->get();
+        $totalQty = 0.0;
+        $totalLandedCost = 0.0;
+        $invoiceInfo = [];
+        foreach ($purchaseRows as $row) {
+            $qty = (float) $row->qty;
+            $lineValue = (float) $row->total;
+            $invoiceSubtotal = (float) $row->subtotal;
+            $freightShare = $invoiceSubtotal > 0
+                ? (float) $row->shipping_amount * ($lineValue / $invoiceSubtotal)
+                : 0;
+            $totalQty += $qty;
+            $totalLandedCost += $lineValue + $freightShare;
+            $invoiceInfo[$row->Invoice_no] = [
+                'subtotal' => $invoiceSubtotal,
+                'shipping' => (float) $row->shipping_amount,
+            ];
+        }
+
+        if (!empty($invoiceInfo)) {
+            $returns = DB::table('purchase_return_items as pri')
+                ->join('purchase_returns as pr', 'pr.id', '=', 'pri.purchase_return_id')
+                ->where('pri.product_id', $productId)
+                ->whereDate('pr.return_date', '<=', $asOfDate)
+                ->select('pri.qty', 'pri.price', 'pri.total', 'pr.invoice_no')
+                ->get();
+
+            foreach ($returns as $return) {
+                $invoice = $invoiceInfo[$return->invoice_no] ?? null;
+                if (!$invoice) {
+                    // Legacy return cannot be linked to an original purchase invoice; reverse goods value only.
+                    $returnQty = (float) $return->qty;
+                    $returnCost = (float) $return->total;
+                } else {
+                    $returnQty = (float) $return->qty;
+                    $returnValue = (float) $return->total;
+                    $freightReverse = $invoice['subtotal'] > 0
+                        ? $invoice['shipping'] * ($returnValue / $invoice['subtotal'])
+                        : 0;
+                    $returnCost = $returnValue + $freightReverse;
+                }
+                $totalQty -= $returnQty;
+                $totalLandedCost -= $returnCost;
+            }
+        }
+
+        if ($totalQty > 0) {
+            return max(0, $totalLandedCost / $totalQty);
+        }
+        return (float) (DB::table('products')->where('id', $productId)->value('purchase_price') ?? 0);
+    }
+
+    public function profitLossReport(Request $request)
+    {
+        $data = $this->buildReport($request);
+        return view('reports.profit_loss', $data);
+    }
 
     public function profitLossPdf(Request $request)
     {
-        $startDate = Carbon::parse($request->start_date ?? now()->startOfMonth()->toDateString())
-            ->startOfDay();
+        $data = $this->buildReport($request);
+        $data['company'] = DB::table('company_info')->first();
+        $config = (new ConfigVariables())->getDefaults();
+        $fontConfig = (new FontVariables())->getDefaults();
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4-L',
+            'fontDir' => array_merge($config['fontDir'], [public_path('fonts')]),
+            'fontdata' => $fontConfig['fontdata'] + [
+                'solaimanlipi' => ['R' => 'SolaimanLipi.ttf', 'B' => 'SolaimanLipi.ttf', 'useOTL' => 0xFF, 'useKashida' => 75],
+            ],
+            'default_font' => 'solaimanlipi',
+            'autoScriptToLang' => true,
+            'autoLangToFont' => true,
+            'tempDir' => storage_path('temp'),
+            'margin_top' => 10,
+            'margin_bottom' => 10,
+        ]);
 
-        $endDate = Carbon::parse($request->end_date ?? now()->endOfMonth()->toDateString())
-            ->endOfDay();
-        $company = DB::table('company_info')->first();
-        /*
-        |--------------------------------------------------------------------------
-        | NEW PRODUCTS (FIXED LOGIC SAME AS WEB)
-        |--------------------------------------------------------------------------
-        */
-        $newProductsRaw = DB::table('sale_details as sd')
-            ->join('sales as s', 's.id', '=', 'sd.sale_id')
-            ->join('products as p', 'p.id', '=', 'sd.product_id')
-            ->whereBetween('s.sale_date', [$startDate, $endDate])
-            ->select(
-                'sd.product_id',
-                'p.product_name',
-                'sd.qty',
-                'sd.price as sale_price',
-                'sd.total as sale_total',
-                's.sale_date',
-
-                DB::raw("
-                    (
-                        SELECT COALESCE(AVG(pd.price), p.purchase_price)
-                        FROM purchase_details pd
-                        JOIN purchases pu ON pu.id = pd.purchase_id
-                        WHERE pd.product_id = sd.product_id
-                        AND pu.date <= s.sale_date
-                    ) as purchase_price
-                ")
-            )
-            ->get();
-
-        $newProducts = $newProductsRaw
-            ->groupBy('product_id')
-            ->map(function ($items) {
-
-                $first = $items->first();
-
-                $totalQty = $items->sum('qty');
-                $totalSale = $items->sum('sale_total');
-
-                $totalCost = $items->sum(function ($row) {
-                    return $row->qty * ($row->purchase_price ?? 0);
-                });
-
-                $profit = $totalSale - $totalCost;
-
-                return (object) [
-                    'product_name'   => $first->product_name,
-                    'total_qty'      => $totalQty,
-                    'total_sale'     => $totalSale,
-                    'total_cost'     => $totalCost,
-                    'purchase_price' => $items->avg('purchase_price'),
-                    'sale_price'     => $items->avg('sale_price'),
-                    'profit_loss'    => $profit,
-                ];
-            })
-            ->values();
-
-        /*
-        |--------------------------------------------------------------------------
-        | OLD PRODUCTS
-        |--------------------------------------------------------------------------
-        */
-        $oldProducts = DB::table('old_product_sale_details as osd')
-            ->join('old_product_sales as os', 'os.id', '=', 'osd.sale_id')
-            ->join('old_products as op', 'op.id', '=', 'osd.old_product_id')
-            ->whereBetween('os.sale_date', [$startDate, $endDate])
-            ->select(
-                'op.product_name',
-                DB::raw('SUM(osd.qty) as total_qty'),
-                DB::raw('SUM(osd.qty * osd.buy_price) as total_cost'),
-                DB::raw('SUM(osd.subtotal) as total_sale'),
-                DB::raw('SUM(osd.subtotal) - SUM(osd.qty * osd.buy_price) as profit_loss')
-            )
-            ->groupBy('op.product_name')
-            ->get();
-
-        /*
-        |--------------------------------------------------------------------------
-        | EXPENSES
-        |--------------------------------------------------------------------------
-        */
-        $expenses = DB::table('expenses')
-            ->whereBetween('expense_date', [$startDate, $endDate])
-            ->sum('total');
-
-        $transport = DB::table('purchases')
-            ->whereBetween('date', [$startDate, $endDate])
-            ->sum('shipping_amount');
-
-        /*
-        |--------------------------------------------------------------------------
-        | TOTALS
-        |--------------------------------------------------------------------------
-        */
-        $totalSale = $newProducts->sum('total_sale') + $oldProducts->sum('total_sale');
-        $totalCost = $newProducts->sum('total_cost') + $oldProducts->sum('total_cost');
-
-        $grossProfit = $totalSale - $totalCost;
-        $netProfitFinal = $grossProfit - ($expenses + $transport);
-
-        /*
-        |--------------------------------------------------------------------------
-        | mPDF SETUP
-        |--------------------------------------------------------------------------
-        */
-        $mpdf = new \Mpdf\Mpdf([
-        'mode' => 'utf-8',
-        'format' => 'A4',
-
-        'fontDir' => array_merge((new \Mpdf\Config\ConfigVariables())->getDefaults()['fontDir'], [
-            public_path('fonts')
-        ]),
-
-        'fontdata' => (new \Mpdf\Config\FontVariables())->getDefaults()['fontdata'] + [
-            'solaimanlipi' => [
-                'R' => 'SolaimanLipi.ttf',
-                'B' => 'SolaimanLipi.ttf',
-                'useOTL' => 0xFF,
-                'useKashida' => 75,
-            ]
-        ],
-
-        'default_font' => 'solaimanlipi',
-        'autoScriptToLang' => true,
-        'autoLangToFont' => true,
-        'tempDir' => storage_path('temp'),
-    ]);
-
-        $html = view('reports.profit_loss_pdf', compact(
-            'startDate',
-            'endDate',
-            'newProducts',
-            'oldProducts',
-            'expenses',
-            'transport',
-            'totalSale',
-            'totalCost',
-            'grossProfit',
-            'netProfitFinal',
-            'company'
-        ))->render();
-
+        $html = view('reports.profit_loss_pdf', $data)->render();
         $mpdf->WriteHTML($html);
-
         return $mpdf->Output('profit-loss-report.pdf', 'I');
     }
 }

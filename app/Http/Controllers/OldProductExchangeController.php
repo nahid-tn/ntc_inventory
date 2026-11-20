@@ -7,7 +7,6 @@ use App\Models\OldProduct;
 use App\Models\OldProductExchange;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Support\Str;
 use Carbon\Carbon;
 
@@ -171,21 +170,15 @@ class OldProductExchangeController extends Controller
             ],
 
             'old_qty' => [
-                Rule::requiredIf(
-                    !in_array((int) $request->input('old_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             'old_weight_kg' => [
-                Rule::requiredIf(
-                    in_array((int) $request->input('old_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             /*
@@ -201,21 +194,15 @@ class OldProductExchangeController extends Controller
             ],
 
             'exchange_qty' => [
-                Rule::requiredIf(
-                    !in_array((int) $request->input('exchange_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             'exchange_weight_kg' => [
-                Rule::requiredIf(
-                    in_array((int) $request->input('exchange_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             'weight_rate' => [
@@ -241,13 +228,6 @@ class OldProductExchangeController extends Controller
             ],
         ]);
 
-
-        // Normalize disabled/missing fields to zero; the selected product type
-        // determines whether quantity or weight is actually used.
-        $oldQty = (float) ($validated['old_qty'] ?? 0);
-        $exchangeQty = (float) ($validated['exchange_qty'] ?? 0);
-        $oldWeight = (float) ($validated['old_weight_kg'] ?? 0);
-        $exchangeWeight = (float) ($validated['exchange_weight_kg'] ?? 0);
 
         DB::beginTransaction();
 
@@ -314,7 +294,11 @@ class OldProductExchangeController extends Controller
             |--------------------------------------------------------------------------
             */
 
-
+            $oldQty = (float) $validated['old_qty'];
+            $exchangeQty = (float) $validated['exchange_qty'];
+            // Stock check-এর আগেই weight initialize করতে হবে।
+            $oldWeight = (float) $validated['old_weight_kg'];
+            $exchangeWeight = (float) $validated['exchange_weight_kg'];
 
             /*
             |--------------------------------------------------------------------------
@@ -812,21 +796,15 @@ public function edit($id)
             ],
 
             'old_qty' => [
-                Rule::requiredIf(
-                    !in_array((int) $request->input('old_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             'old_weight_kg' => [
-                Rule::requiredIf(
-                    in_array((int) $request->input('old_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             /*
@@ -842,21 +820,15 @@ public function edit($id)
             ],
 
             'exchange_qty' => [
-                Rule::requiredIf(
-                    !in_array((int) $request->input('exchange_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             'exchange_weight_kg' => [
-                Rule::requiredIf(
-                    in_array((int) $request->input('exchange_product_id'), [1, 2], true)
-                ),
-                'nullable',
+                'required',
                 'numeric',
-                'min:0',
+                'min:0'
             ],
 
             'weight_rate' => [
@@ -882,13 +854,6 @@ public function edit($id)
             ],
         ]);
 
-
-        // Normalize disabled/missing fields to zero; the selected product type
-        // determines whether quantity or weight is actually used.
-        $oldQty = (float) ($validated['old_qty'] ?? 0);
-        $exchangeQty = (float) ($validated['exchange_qty'] ?? 0);
-        $oldWeight = (float) ($validated['old_weight_kg'] ?? 0);
-        $exchangeWeight = (float) ($validated['exchange_weight_kg'] ?? 0);
 
         DB::beginTransaction();
 
@@ -1050,6 +1015,11 @@ public function edit($id)
             |--------------------------------------------------------------------------
             */
 
+            $oldQty =
+                (float) $validated['old_qty'];
+
+            $exchangeQty =
+                (float) $validated['exchange_qty'];
 
 
             /*
@@ -1067,13 +1037,13 @@ public function edit($id)
                 $incomingStock = $this->productStockMovement(
                     (int) $newOldProduct->id,
                     $oldQty,
-                    $oldWeight
+                    (float) $validated['old_weight_kg']
                 );
 
                 $outgoingStock = $this->productStockMovement(
                     (int) $newExchangeProduct->id,
                     $exchangeQty,
-                    $exchangeWeight
+                    (float) $validated['exchange_weight_kg']
                 );
 
                 $available =
@@ -1092,7 +1062,7 @@ public function edit($id)
                 $outgoingStock = $this->productStockMovement(
                     (int) $newExchangeProduct->id,
                     $exchangeQty,
-                    $exchangeWeight
+                    (float) $validated['exchange_weight_kg']
                 );
 
                 if (
@@ -1119,6 +1089,12 @@ public function edit($id)
 
             $exchangePrice =
                 (float) $newExchangeProduct->price;
+
+            $oldWeight =
+                (float) $validated['old_weight_kg'];
+
+            $exchangeWeight =
+                (float) $validated['exchange_weight_kg'];
 
             $this->validateProductInput(
                 (int) $newOldProduct->id,
@@ -1204,12 +1180,12 @@ public function edit($id)
                     + $this->productStockMovement(
                         (int) $newOldProduct->id,
                         $oldQty,
-                        $oldWeight
+                        (float) $validated['old_weight_kg']
                     )
                     - $this->productStockMovement(
                         (int) $newExchangeProduct->id,
                         $exchangeQty,
-                        $exchangeWeight
+                        (float) $validated['exchange_weight_kg']
                     );
 
                 $newOldProduct->save();
@@ -1221,7 +1197,7 @@ public function edit($id)
                     + $this->productStockMovement(
                         (int) $newOldProduct->id,
                         $oldQty,
-                        $oldWeight
+                        (float) $validated['old_weight_kg']
                     );
 
                 $newOldProduct->save();
@@ -1232,7 +1208,7 @@ public function edit($id)
                     - $this->productStockMovement(
                         (int) $newExchangeProduct->id,
                         $exchangeQty,
-                        $exchangeWeight
+                        (float) $validated['exchange_weight_kg']
                     );
 
                 $newExchangeProduct->save();

@@ -23,7 +23,7 @@
                         <input type="date" name="to_date" class="form-control" value="{{ request('to_date') }}">
                     </div>
                     <div class="col-md-12">
-                        <button class="btn btn-primary">Filter</button>
+                        <button class="btn btn-primary"> Filter </button>
                         <a href="{{ route('ProfitLos.report') }}" class="btn btn-secondary">Reset</a>
                     </div>
                 </form>

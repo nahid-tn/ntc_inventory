@@ -130,14 +130,14 @@
             <thead class="table-dark">
                 <tr>
                     <th>SL</th>
-                    <th>Invoice</th>
-                    <th>Date</th>
+                    <th  style="width: 5%">Invoice</th>
+                    <th style="width: 10%">Date</th>
                     <th>Supplier</th>
                     <th>Shipping</th>
                     <th>Subtotal</th>
                     <th>Paid</th>
-                    <th>Due</th>
-                    <th>Action</th>
+                    <th style="width: 5%">Due</th>
+                    <th style="width: 20%;">Action</th>
                 </tr>
             </thead>
             <tbody>

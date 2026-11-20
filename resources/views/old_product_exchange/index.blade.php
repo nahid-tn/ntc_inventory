@@ -12,11 +12,7 @@
             {{-- ================= TOP BAR ================= --}}
             <div class="flex justify-between items-center mb-3">
                 <h4 class="text-lg font-semibold">Old Product Exchange</h4>
-                <a href="{{ route('old_product_exchange.create') }}"
-   class="btn btn-primary">
-    <i class="fas fa-exchange-alt"></i>
-    New Exchange
-</a>
+                <a href="{{ route('old_product_exchange.create') }}" class="btn btn-primary"> <i class="fas fa-exchange-alt"></i> New Exchange </a>
             </div>
 
             {{-- ================= ALERTS ================= --}}

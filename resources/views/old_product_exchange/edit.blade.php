@@ -125,7 +125,7 @@
                             <div class="card-header bg-danger text-white">
 
                                 <strong>
-                                    🔴 Customer Gives
+                                    🔴 Customer Gives/ কাস্টমার হতে প্রাপ্ত
                                 </strong>
 
                             </div>
@@ -273,7 +273,7 @@
                             <div class="card-header bg-success text-white">
 
                                 <strong>
-                                    🟢 Customer Takes
+                                    🟢 Customer Takes/ এনটিসি হতে প্রদেয়
                                 </strong>
 
                             </div>
@@ -645,438 +645,350 @@
     <script>
 
         /* ============================================================
-           NUMBER HELPER
-        ============================================================ */
+   NUMBER HELPER
+============================================================ */
 
-        function number(value)
-        {
-            return parseFloat(value) || 0;
-        }
+function number(value) {
+    return parseFloat(value) || 0;
+}
 
+/* ============================================================
+   PRODUCT TYPE
+   ID 1, 2 = Weight Based
+   Other   = Quantity Based
+============================================================ */
 
-        /* ============================================================
-           CUSTOMER AUTOCOMPLETE
-        ============================================================ */
+function isWeightProduct(productId) {
+    return [1, 2].includes(parseInt(productId));
+}
 
-        $(document).ready(function () {
+/* ============================================================
+   PRODUCT BASE VALUE
+   Same formula as Controller productBaseValue()
+============================================================ */
 
-            $("#customer_search").autocomplete({
+function productBaseValue(productId, qty, weight, price) {
 
-                source: function (request, response) {
+    if (isWeightProduct(productId)) {
+        return weight * price;
+    }
 
-                    $.ajax({
+    return qty * price;
+}
 
-                        url: "{{ route('customer.autocomplete') }}",
+/* ============================================================
+   ENABLE / DISABLE QUANTITY AND WEIGHT INPUTS
+============================================================ */
 
-                        type: "GET",
+function toggleProductInputs(side) {
 
-                        dataType: "json",
+    const productSelect = document.getElementById(
+        side + (side === 'old_' ? 'product_id' : 'product_id')
+    );
 
-                        data: {
-                            term: request.term
-                        },
+    const qtyInput = document.getElementById(side + 'qty');
 
-                        success: function (data) {
+    const weightInput = document.getElementById(
+        side + 'weight_kg'
+    );
 
-                            response(data);
+    const productId = parseInt(productSelect.value);
 
-                        },
+    const weightBased = isWeightProduct(productId);
 
-                        error: function (xhr) {
+    if (weightBased) {
 
-                            console.log(xhr.responseText);
+        qtyInput.disabled = true;
+        qtyInput.required = false;
+        qtyInput.value = 0;
 
-                            response([]);
+        weightInput.disabled = false;
+        weightInput.required = true;
 
-                        }
+    } else {
 
-                    });
+        qtyInput.disabled = false;
+        qtyInput.required = true;
 
-                },
+        weightInput.disabled = true;
+        weightInput.required = false;
+        weightInput.value = 0;
+    }
+}
 
-                minLength: 1,
+/* ============================================================
+   CALCULATE EXCHANGE
+============================================================ */
 
+function calculateExchange() {
 
-                select: function (event, ui) {
+    const oldProductId = parseInt(
+        document.getElementById('old_product_id').value
+    );
 
-                    /* Customer ID */
-                    $("#customer_id").val(ui.item.id);
+    const exchangeProductId = parseInt(
+        document.getElementById('exchange_product_id').value
+    );
 
+    const oldQty = number(
+        document.getElementById('old_qty').value
+    );
 
-                    /* Customer Name */
-                    $("#customer_search").val(ui.item.value);
+    const exchangeQty = number(
+        document.getElementById('exchange_qty').value
+    );
 
+    const oldWeight = number(
+        document.getElementById('old_weight_kg').value
+    );
 
-                    /* Customer Mobile */
-                    $("#customer_mobile").val(ui.item.mobile);
+    const exchangeWeight = number(
+        document.getElementById('exchange_weight_kg').value
+    );
 
+    const oldPrice = number(
+        document.getElementById('old_price').value
+    );
 
-                    /* Customer Information */
-                    $("#customer_info").html(
-                        "Mobile: " +
-                        ui.item.mobile +
-                        " | Address: " +
-                        ui.item.address
-                    );
+    const exchangePrice = number(
+        document.getElementById('exchange_price').value
+    );
 
+    const weightRate = number(
+        document.getElementById('weight_rate').value
+    );
 
-                    return false;
+    const fee = number(
+        document.getElementById('exchange_fee').value
+    );
 
-                },
+    /* ========================================================
+       PRODUCT TOTAL
+       Same as Controller productBaseValue()
+    ======================================================== */
 
+    const oldTotal = productBaseValue(
+        oldProductId,
+        oldQty,
+        oldWeight,
+        oldPrice
+    );
 
-                change: function (event, ui) {
+    const exchangeTotal = productBaseValue(
+        exchangeProductId,
+        exchangeQty,
+        exchangeWeight,
+        exchangePrice
+    );
 
-                    if (!ui.item) {
+    /* ========================================================
+       PRODUCT VALUE DIFFERENCE
+    ======================================================== */
 
-                        $("#customer_id").val("");
+    const valueDifference = exchangeTotal - oldTotal;
 
-                        $("#customer_mobile").val("");
+    /* ========================================================
+       WEIGHT DIFFERENCE
+    ======================================================== */
 
-                        $("#customer_info").html("");
+    const weightDifference = exchangeWeight - oldWeight;
 
-                    }
+    /* ========================================================
+       WEIGHT ADJUSTMENT
+    ======================================================== */
 
-                }
+    const weightAdjustment = weightDifference * weightRate;
 
-            });
+    /* ========================================================
+       FINAL SETTLEMENT
+       Same as Create Controller
+    ======================================================== */
 
-        });
+    const settlement =
+        valueDifference +
+        weightAdjustment +
+        fee;
 
+    /* ========================================================
+       DISPLAY PRODUCT TOTAL
+    ======================================================== */
 
-        /* ============================================================
-           CALCULATE EXCHANGE
-        ============================================================ */
+    document.getElementById('old_total').value =
+        oldTotal.toFixed(2);
 
-        function calculateExchange()
-        {
+    document.getElementById('exchange_total').value =
+        exchangeTotal.toFixed(2);
 
-            let oldQty = number(
-                document.getElementById('old_qty').value
-            );
+    /* ========================================================
+       DISPLAY WEIGHT DIFFERENCE
+    ======================================================== */
 
+    document.getElementById('weight_difference').innerText =
+        weightDifference.toFixed(2) + ' KG';
 
-            let exchangeQty = number(
-                document.getElementById('exchange_qty').value
-            );
+    /* ========================================================
+       DISPLAY VALUE DIFFERENCE
+    ======================================================== */
 
+    document.getElementById('value_difference').innerText =
+        '৳ ' + valueDifference.toFixed(2);
 
-            let oldPrice = number(
-                document.getElementById('old_price').value
-            );
+    /* ========================================================
+       DISPLAY WEIGHT ADJUSTMENT
+    ======================================================== */
 
+    document.getElementById('weight_adjustment').innerText =
+        '৳ ' + weightAdjustment.toFixed(2);
 
-            let exchangePrice = number(
-                document.getElementById('exchange_price').value
-            );
+    /* ========================================================
+       DISPLAY FINAL SETTLEMENT
+    ======================================================== */
 
+    document.getElementById('settlement').innerText =
+        '৳ ' + Math.abs(settlement).toFixed(2);
 
-            let oldWeight = number(
-                document.getElementById('old_weight_kg').value
-            );
+    /* ========================================================
+       SETTLEMENT MESSAGE
+    ======================================================== */
 
+    const message = document.getElementById(
+        'settlement_message'
+    );
 
-            let exchangeWeight = number(
-                document.getElementById('exchange_weight_kg').value
-            );
+    if (settlement > 0) {
 
+        message.className = 'alert alert-danger';
 
-            let weightRate = number(
-                document.getElementById('weight_rate').value
-            );
+        message.innerHTML =
+            '<strong>Customer Pay:</strong> ৳ ' +
+            Math.abs(settlement).toFixed(2);
 
+    } else if (settlement < 0) {
 
-            let fee = number(
-                document.getElementById('exchange_fee').value
-            );
+        message.className = 'alert alert-success';
 
+        message.innerHTML =
+            '<strong>Customer Receive:</strong> ৳ ' +
+            Math.abs(settlement).toFixed(2);
 
-            /* ========================================================
-               PRODUCT TOTAL
-            ======================================================== */
+    } else {
 
-            let oldTotal =
-                oldQty * oldPrice;
+        message.className = 'alert alert-secondary';
 
+        message.innerHTML =
+            '<strong>No Adjustment</strong>';
+    }
+}
 
-            let exchangeTotal =
-                exchangeQty * exchangePrice;
+/* ============================================================
+   LOAD OLD PRODUCT
+============================================================ */
 
+function loadOldProduct() {
 
-            /* ========================================================
-               PRODUCT VALUE DIFFERENCE
-            ======================================================== */
+    const select = document.getElementById('old_product_id');
 
-            let valueDifference =
-                exchangeTotal - oldTotal;
+    const option = select.options[select.selectedIndex];
 
+    if (!option || !option.value) {
 
-            /* ========================================================
-               WEIGHT DIFFERENCE
-            ======================================================== */
+        document.getElementById('old_stock').value = '';
 
-            let weightDifference =
-                exchangeWeight - oldWeight;
+        document.getElementById('old_price').value = '';
 
+        calculateExchange();
 
-            /* ========================================================
-               WEIGHT ADJUSTMENT
-            ======================================================== */
+        return;
+    }
 
-            let weightAdjustment =
-                weightDifference * weightRate;
+    document.getElementById('old_stock').value =
+        option.dataset.stock || 0;
 
+    document.getElementById('old_price').value =
+        option.dataset.price || 0;
 
-            /* ========================================================
-               FINAL SETTLEMENT
-            ======================================================== */
+    toggleProductInputs('old_');
 
-            let settlement =
-                valueDifference +
-                weightAdjustment +
-                fee;
+    calculateExchange();
+}
 
+/* ============================================================
+   LOAD EXCHANGE PRODUCT
+============================================================ */
 
-            /* ========================================================
-               DISPLAY TOTALS
-            ======================================================== */
+function loadExchangeProduct() {
 
-            document.getElementById(
-                'old_total'
-            ).value =
-                oldTotal.toFixed(2);
+    const select = document.getElementById(
+        'exchange_product_id'
+    );
 
+    const option = select.options[select.selectedIndex];
 
-            document.getElementById(
-                'exchange_total'
-            ).value =
-                exchangeTotal.toFixed(2);
+    if (!option || !option.value) {
 
+        document.getElementById('exchange_stock').value = '';
 
-            /* ========================================================
-               WEIGHT DIFFERENCE
-            ======================================================== */
+        document.getElementById('exchange_price').value = '';
 
-            document.getElementById(
-                'weight_difference'
-            ).innerText =
-                weightDifference.toFixed(2) +
-                ' KG';
+        calculateExchange();
 
+        return;
+    }
 
-            /* ========================================================
-               VALUE DIFFERENCE
-            ======================================================== */
+    document.getElementById('exchange_stock').value =
+        option.dataset.stock || 0;
 
-            document.getElementById(
-                'value_difference'
-            ).innerText =
-                '৳ ' +
-                valueDifference.toFixed(2);
+    document.getElementById('exchange_price').value =
+        option.dataset.price || 0;
 
-            /* ========================================================
-               WEIGHT ADJUSTMENT
-            ======================================================== */
+    toggleProductInputs('exchange_');
 
-            document.getElementById(
-                'weight_adjustment'
-            ).innerText =
-                '৳ ' +
-                weightAdjustment.toFixed(2);
+    calculateExchange();
+}
 
-            /* ========================================================
-               FINAL SETTLEMENT
-            ======================================================== */
+/* ============================================================
+   PRODUCT CHANGE EVENTS
+============================================================ */
 
-            document.getElementById(
-                'settlement'
-            ).innerText =
-                '৳ ' +
-                Math.abs(settlement).toFixed(2);
-            /* ========================================================
-               SETTLEMENT MESSAGE
-            ======================================================== */
+document.getElementById('old_product_id')
+    .addEventListener('change', loadOldProduct);
 
-            let message =
-                document.getElementById(
-                    'settlement_message'
-                );
-            if (settlement > 0) {
+document.getElementById('exchange_product_id')
+    .addEventListener('change', loadExchangeProduct);
 
-                message.className =
-                    'alert alert-danger';
-                message.innerHTML =
-                    '<strong>Customer Pay:</strong> ৳ ' +
-                    Math.abs(settlement).toFixed(2);
+/* ============================================================
+   INPUT CALCULATION EVENTS
+============================================================ */
 
-            }
+[
+    'old_qty',
+    'exchange_qty',
+    'old_weight_kg',
+    'exchange_weight_kg',
+    'weight_rate',
+    'exchange_fee'
+].forEach(function(id) {
 
+    document.getElementById(id).addEventListener(
+        'input',
+        calculateExchange
+    );
 
-            else if (settlement < 0) {
-                message.className =
-                    'alert alert-success';
-                message.innerHTML =
-                    '<strong>Customer Receive:</strong> ৳ ' +
-                    Math.abs(settlement).toFixed(2);
+});
 
-            }
+/* ============================================================
+   INITIAL LOAD
+============================================================ */
 
-            else {
+document.addEventListener('DOMContentLoaded', function() {
 
-                message.className =
-                    'alert alert-secondary';
+    loadOldProduct();
 
-                message.innerHTML =
-                    '<strong>No Adjustment</strong>';
+    loadExchangeProduct();
 
-            }
+    calculateExchange();
 
-        }
-
-
-        /* ============================================================
-           LOAD OLD PRODUCT
-        ============================================================ */
-
-        function loadOldProduct()
-        {
-
-            const select =
-                document.getElementById(
-                    'old_product_id'
-                );
-
-            const option =
-                select.options[
-                    select.selectedIndex
-                ];
-
-            if (!option || !option.value) {
-                document.getElementById(
-                    'old_stock'
-                ).value = '';
-                document.getElementById(
-                    'old_price'
-                ).value = '';
-                calculateExchange();
-
-                return;
-
-            }
-
-            document.getElementById(
-                'old_stock'
-            ).value =
-                option.dataset.stock || 0;
-
-            document.getElementById(
-                'old_price'
-            ).value =
-                option.dataset.price || 0;
-
-            calculateExchange();
-
-        }
-
-
-        /* ============================================================
-           LOAD EXCHANGE PRODUCT
-        ============================================================ */
-
-        function loadExchangeProduct()
-        {
-
-            const select =
-                document.getElementById(
-                    'exchange_product_id'
-                );
-
-            const option =
-                select.options[
-                    select.selectedIndex
-                ];
-
-
-            if (!option || !option.value) {
-                document.getElementById(
-                    'exchange_stock'
-                ).value = '';
-                document.getElementById(
-                    'exchange_price'
-                ).value = '';
-                calculateExchange();
-                return;
-
-            }
-
-            document.getElementById(
-                'exchange_stock'
-            ).value =
-                option.dataset.stock || 0;
-            document.getElementById(
-                'exchange_price'
-            ).value =
-                option.dataset.price || 0;
-            calculateExchange();
-
-        }
-
-
-        /* ============================================================
-           PRODUCT CHANGE
-        ============================================================ */
-
-        document.getElementById(
-            'old_product_id'
-        ).addEventListener(
-            'change',
-            loadOldProduct
-        );
-
-
-        document.getElementById(
-            'exchange_product_id'
-        ).addEventListener(
-            'change',
-            loadExchangeProduct
-        );
-
-
-        /* ============================================================
-           INPUT CALCULATION
-        ============================================================ */
-
-        [
-            'old_qty',
-            'exchange_qty',
-            'old_weight_kg',
-            'exchange_weight_kg',
-            'weight_rate',
-            'exchange_fee'
-        ].forEach(function (id) {
-
-            document.getElementById(id)
-                .addEventListener(
-                    'input',
-                    calculateExchange
-                );
-
-        });
-
-
-        /* ============================================================
-           INITIAL LOAD
-        ============================================================ */
-
-        document.addEventListener(
-            'DOMContentLoaded',
-            function () {
-                loadOldProduct();
-                loadExchangeProduct();
-                calculateExchange();
-
-            }
-        );
+});
 
     </script>
 

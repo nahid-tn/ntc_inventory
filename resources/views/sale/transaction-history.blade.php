@@ -307,7 +307,7 @@
                                     <th>Invoice</th>
                                     <th>বিবরণ</th>
                                     <th>পেমেন্ট মাধ্যম</th>
-                                    <th>Tracking No.</th>
+                                    <th>নোট</th>
                                     <th class="text-end">বিক্রয় / জমা</th>
                                     <th class="text-end">বকেয়া</th>
                                 </tr>

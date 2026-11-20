@@ -2,263 +2,331 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\ProductReplacement;
-use App\Models\Sales;
-use App\Models\Sale;
-use App\Models\Product;
-use App\Models\OldProduct;
-use App\Models\Unit;
-use Illuminate\Support\Facades\DB;
-use App\Models\SaleDetail; //
-use Mpdf\Mpdf;
-use Mpdf\Output\Destination;
-use Mpdf\Config\ConfigVariables;
-use Mpdf\Config\FontVariables;
 use App\Models\CompanyInfo;
-
+use App\Models\Product;
+use App\Models\ProductReplacement;
+use App\Models\SaleDetail;
+use App\Models\Sales;
+use App\Models\Unit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Mpdf\Mpdf;
 
 class ProductReplacementController extends Controller
 {
-    // List all replacements
-    public function index() {
-        $replacements = ProductReplacement::with(['sale', 'oldProduct', 'newProduct'])->latest()->paginate(10);
+    public function index()
+    {
+        $replacements = ProductReplacement::with([
+            'sale',
+            'customer',
+            'oldProduct',
+            'newProduct',
+        ])
+        ->latest()
+        ->paginate(10);
+
         return view('replacement.index', compact('replacements'));
     }
-    // Show single replacement details
-   public function view($id)
+
+    public function view($id)
     {
         $replacement = ProductReplacement::with([
-            'sale.customer', // Sale & Customer
-            'newProduct',    // New Product
+            'sale.customer',
+            'oldProduct',
+            'newProduct'
         ])->findOrFail($id);
 
-        // Old product details from sale_details
-        $replacement->oldSaleDetail = SaleDetail::with('product')
-            ->where('sale_id', $replacement->sale_id)
-            ->where('product_id', $replacement->old_product_id)
-            ->first();
+        // Old Sale Detail
+        $oldSaleDetail = null;
 
-        return view('replacement.view', compact('replacement'));
+        if ($replacement->sale_id && $replacement->old_product_id) {
+
+            $oldSaleDetail = SaleDetail::with('product')
+                ->where('sale_id', $replacement->sale_id)
+                ->where('product_id', $replacement->old_product_id)
+                ->first();
+        }
+
+        return view('replacement.view', compact(
+            'replacement',
+            'oldSaleDetail'
+        ));
     }
-    // Show form
+
     public function create()
     {
-        $sales = Sales::with('details.product','customer')->get();
-        $units = Unit::all(); // Units load
+        $sales = Sales::with(['details.product', 'customer'])->latest()->get();
+        $units = Unit::all();
         return view('replacement.create', compact('sales', 'units'));
     }
 
-    // Store replacement
     public function store(Request $request)
     {
-        $request->validate([
+        $data = $this->validatedData($request);
 
-            'sale_id'        => 'required|exists:sales,id',
-            'old_product_id' => 'required|exists:products,id',
-            'new_product_id' => 'required|exists:products,id',
-            'qty'            => 'required|integer|min:1',
-            'price'          => 'required|numeric|min:0',
-        ]);
+        try {
+            DB::transaction(function () use ($data) {
+                $this->ensureSaleContainsProduct($data['sale_id'], $data['old_product_id'], (int)$data['qty']);
 
+                $alreadyActive = ProductReplacement::where('sale_id', $data['sale_id'])
+                    ->where('is_active', true)->exists();
+                if ($alreadyActive) {
+                    throw new \RuntimeException('এই Sales Invoice-এ একটি Active Replacement আছে। আগে সেটি Edit/Cancel করুন।');
+                }
 
-        DB::transaction(function () use ($request) {
+                $products = Product::whereIn('id', array_unique([$data['old_product_id'], $data['new_product_id']]))
+                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
-            // Previous active → inactive
-            ProductReplacement::where('sale_id',$request->sale_id)
-                ->update(['is_active'=>false]);
+                $old = $products->get($data['old_product_id']);
+                $new = $products->get($data['new_product_id']);
+                if (!$old || !$new) {
+                    throw new \RuntimeException('নির্বাচিত পণ্য পাওয়া যায়নি।');
+                }
 
+                if ($old->id !== $new->id && (float)$new->stock < (float)$data['qty']) {
+                    throw new \RuntimeException('Replacement পণ্যের পর্যাপ্ত Stock নেই।');
+                }
 
-            // ✅ New replacement insert
-            $replacement = ProductReplacement::create([
+                // Customer's returned product comes back; replacement product goes out.
+                if ($old->id === $new->id) {
+                    // Same product: incoming and outgoing quantity cancel each other.
+                } else {
+                    $old->stock = (float)$old->stock + (float)$data['qty'];
+                    $new->stock = (float)$new->stock - (float)$data['qty'];
+                    $old->save();
+                    $new->save();
+                }
 
-                'sale_id'        => $request->sale_id,
-                'old_product_id' => $request->old_product_id,
-                'new_product_id' => $request->new_product_id,
-                'qty'            => $request->qty,
-                'unit'            => $request->unit,
-                'price'          => $request->price,
-                'total'          => $request->qty * $request->price,
-                'replaceMent_date'            => $request->replaceMent_date,
-                'body_date'            => $request->body_date,
-                'replaceMent_fee'            => $request->replaceMent_fee,
-                'is_active'      => true,
-            ]);
+                ProductReplacement::create([
+                    'sale_id' => $data['sale_id'],
+                    'old_product_id' => $data['old_product_id'],
+                    'new_product_id' => $data['new_product_id'],
+                    'qty' => $data['qty'],
+                    'unit' => $data['unit'] ?? null,
+                    'price' => $data['price'],
+                    'total' => (float)$data['qty'] * (float)$data['price'],
+                    'replaceMent_date' => $data['replaceMent_date'],
+                    'body_date' => $data['body_date'],
+                    'replaceMent_fee' => $data['replaceMent_fee'] ?? 0,
+                    'is_active' => true,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
 
-
-            // 🔁 Stock Adjust
-
-            // old product back
-            Product::where('id',$request->old_product_id)
-                ->increment('stock',$request->qty);
-
-            // new product out
-            Product::where('id',$request->new_product_id)
-                ->decrement('stock',$request->qty);
-        });
-
-
-        return redirect()
-            ->route('replacement.index')
-            ->with('success','Replacement Completed');
+        return redirect()->route('replacement.index')->with('success', 'Replacement সফলভাবে সম্পন্ন হয়েছে।');
     }
-    // Show edit form
+
     public function edit($id)
     {
         $replacement = ProductReplacement::findOrFail($id);
-        $sales = Sales::all();
-        $products = Product::all();
-        $units = Unit::all(); // Units load
+        $sales = Sales::with('customer')->latest()->get();
+        $products = Product::orderBy('product_name')->get();
+        $units = Unit::all();
+
         return view('replacement.edit', compact('replacement', 'sales', 'products', 'units'));
     }
-        // Update replacement
+
     public function update(Request $request, $id)
     {
-        $request->validate([
-            'sale_id'        => 'required|exists:sales,id',
-            'old_product_id' => 'required|exists:products,id',
-            'new_product_id' => 'required|exists:products,id',
-            'qty'            => 'required|integer|min:1',
-            'price'          => 'required|numeric|min:0',
-        ]);
-
+        $data = $this->validatedData($request);
         $replacement = ProductReplacement::findOrFail($id);
 
-        DB::transaction(function () use ($request, $replacement) {
+        try {
+            DB::transaction(function () use ($data, $replacement) {
+                $replacement = ProductReplacement::whereKey($replacement->id)->lockForUpdate()->firstOrFail();
+                $this->ensureSaleContainsProduct($data['sale_id'], $data['old_product_id'], (int)$data['qty']);
 
-            // 🔁 Revert previous stock
-            Product::where('id', $replacement->old_product_id)
-                ->increment('stock', $replacement->qty);
+                $duplicate = ProductReplacement::where('sale_id', $data['sale_id'])
+                    ->where('is_active', true)->where('id', '<>', $replacement->id)->exists();
+                if ($duplicate) {
+                    throw new \RuntimeException('এই Sales Invoice-এ অন্য একটি Active Replacement রয়েছে।');
+                }
 
-            Product::where('id', $replacement->new_product_id)
-                ->decrement('stock', $replacement->qty);
+                $ids = array_unique([
+                    (int)$replacement->old_product_id,
+                    (int)$replacement->new_product_id,
+                    (int)$data['old_product_id'],
+                    (int)$data['new_product_id'],
+                ]);
+                $products = Product::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
-            // 🔄 Update replacement record
-            $replacement->update([
-                'sale_id'        => $request->sale_id,
-                'old_product_id' => $request->old_product_id,
-                'new_product_id' => $request->new_product_id,
-                'qty'            => $request->qty,
-                'unit'            => $request->unit,
-                'price'          => $request->price,
-                'total'          => $request->qty * $request->price,
-                'replaceMent_date'=> $request->replaceMent_date,
-                'body_date'       => $request->body_date,
-                'replaceMent_fee' => $request->replaceMent_fee,
-                'is_active'      => true,
-            ]);
+                // Reverse old replacement stock movement.
+                $previousOld = $products->get($replacement->old_product_id);
+                $previousNew = $products->get($replacement->new_product_id);
+                if (!$previousOld || !$previousNew) {
+                    throw new \RuntimeException('আগের Replacement-এর পণ্য পাওয়া যায়নি; Stock নিরাপদে Update করা যাচ্ছে না।');
+                }
+                if ($previousOld->id !== $previousNew->id) {
+                    $previousOld->stock = (float)$previousOld->stock - (float)$replacement->qty;
+                    $previousNew->stock = (float)$previousNew->stock + (float)$replacement->qty;
+                    if ((float)$previousOld->stock < 0) {
+                        throw new \RuntimeException('আগের Replacement Reverse করলে পুরাতন পণ্যের Stock ঋণাত্মক হবে। আগে Stock যাচাই করুন।');
+                    }
+                    $previousOld->save();
+                    $previousNew->save();
+                }
 
-            // 🔁 Adjust stock for new values
-            Product::where('id', $request->old_product_id)
-                ->decrement('stock', $request->qty);
+                // Apply new replacement movement.
+                $newOld = $products->get($data['old_product_id']);
+                $newProduct = $products->get($data['new_product_id']);
+                if (!$newOld || !$newProduct) {
+                    throw new \RuntimeException('নির্বাচিত পণ্য পাওয়া যায়নি।');
+                }
+                if ($newOld->id !== $newProduct->id) {
+                    if ((float)$newProduct->stock < (float)$data['qty']) {
+                        throw new \RuntimeException('Replacement পণ্যের পর্যাপ্ত Stock নেই।');
+                    }
+                    $newOld->stock = (float)$newOld->stock + (float)$data['qty'];
+                    $newProduct->stock = (float)$newProduct->stock - (float)$data['qty'];
+                    $newOld->save();
+                    $newProduct->save();
+                }
 
-            Product::where('id', $request->new_product_id)
-                ->increment('stock', $request->qty);
-        });
+                $replacement->update([
+                    'sale_id' => $data['sale_id'],
+                    'old_product_id' => $data['old_product_id'],
+                    'new_product_id' => $data['new_product_id'],
+                    'qty' => $data['qty'],
+                    'unit' => $data['unit'] ?? null,
+                    'price' => $data['price'],
+                    'total' => (float)$data['qty'] * (float)$data['price'],
+                    'replaceMent_date' => $data['replaceMent_date'],
+                    'body_date' => $data['body_date'],
+                    'replaceMent_fee' => $data['replaceMent_fee'] ?? 0,
+                    'is_active' => true,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
 
-        return redirect()
-            ->route('replacement.index')
-            ->with('success', 'Replacement updated successfully!');
+        return redirect()->route('replacement.index')->with('success', 'Replacement Update হয়েছে।');
     }
 
-    // Delete replacement
-    public function destroy($id) {
+    public function destroy($id)
+    {
         $replacement = ProductReplacement::findOrFail($id);
-        DB::transaction(function() use($replacement) {
-            // revert stock
-            $replacement->oldProduct->stock += $replacement->qty;
-            $replacement->oldProduct->save();
-            $replacement->newProduct->stock -= $replacement->qty;
-            $replacement->newProduct->save();
-            $replacement->delete();
-        });
-        return redirect()->route('replacement.index')->with('success', 'Replacement deleted successfully!');
+
+        try {
+            DB::transaction(function () use ($replacement) {
+                $row = ProductReplacement::whereKey($replacement->id)->lockForUpdate()->firstOrFail();
+                if ($row->is_active) {
+                    $products = Product::whereIn('id', array_unique([$row->old_product_id, $row->new_product_id]))
+                        ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                    $old = $products->get($row->old_product_id);
+                    $new = $products->get($row->new_product_id);
+                    if (!$old || !$new) {
+                        throw new \RuntimeException('Replacement-এর পণ্য পাওয়া যায়নি; Stock Reverse করা যায়নি।');
+                    }
+                    if ($old->id !== $new->id) {
+                        $old->stock = (float)$old->stock - (float)$row->qty;
+                        $new->stock = (float)$new->stock + (float)$row->qty;
+                        if ((float)$old->stock < 0) {
+                            throw new \RuntimeException('Replacement Reverse করলে Stock ঋণাত্মক হবে। আগে Stock যাচাই করুন।');
+                        }
+                        $old->save();
+                        $new->save();
+                    }
+                }
+                $row->delete();
+            });
+        } catch (\Throwable $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('replacement.index')->with('success', 'Replacement Delete এবং Stock Reverse হয়েছে।');
+    }
+
+    private function validatedData(Request $request): array
+    {
+        return $request->validate([
+            'sale_id' => ['required', 'integer', 'exists:sales,id'],
+            'old_product_id' => ['required', 'integer', 'exists:products,id'],
+            'new_product_id' => ['required', 'integer', 'exists:products,id'],
+            'qty' => ['required', 'integer', 'min:1'],
+            'unit' => ['nullable', 'string', 'max:50'],
+            'price' => ['required', 'numeric', 'min:0'],
+            'replaceMent_date' => ['required', 'date'],
+            'body_date' => ['required', 'date'],
+            'replaceMent_fee' => ['nullable', 'numeric', 'min:0'],
+        ]);
+    }
+
+    private function ensureSaleContainsProduct(int $saleId, int $productId, int $qty): void
+    {
+        $soldQty = (float)SaleDetail::where('sale_id', $saleId)
+            ->where('product_id', $productId)->sum('qty');
+        if ($soldQty <= 0) {
+            throw new \RuntimeException('নির্বাচিত পুরাতন পণ্যটি এই Invoice-এ বিক্রি হয়নি।');
+        }
+        if ($qty > $soldQty) {
+            throw new \RuntimeException('Replacement Quantity বিক্রিত Quantity-এর বেশি হতে পারবে না।');
+        }
     }
 
     public function saleProducts(Sales $sale)
     {
-        $products = $sale->details()->with('product')->get();
-        $result = $products->map(function($detail) {
+        return response()->json($sale->details()->with('product')->get()->map(function ($detail) {
+            if (!$detail->product) return null;
             return [
                 'id' => $detail->product->id,
                 'name' => $detail->product->product_name,
                 'stock' => $detail->product->stock,
+                'qty' => $detail->qty,
+                'price' => $detail->price,
             ];
-        });
-        return response()->json($result);
+        })->filter()->values());
     }
 
     public function getOldProducts($sale_id)
     {
         $sale = Sales::with('details.product')->find($sale_id);
-        if (!$sale) {
-            return response()->json([]);
-        }
-        $products = $sale->details->map(function ($d) {
+        if (!$sale) return response()->json([]);
+
+        return response()->json($sale->details->map(function ($detail) {
+            if (!$detail->product) return null;
             return [
-                'id'    => $d->product->id,
-                'name'  => $d->product->product_name,
-                'qty'   => $d->qty,
-                'stock' => $d->product->stock,
-                'price' => $d->price,
+                'id' => $detail->product->id,
+                'name' => $detail->product->product_name,
+                'qty' => $detail->qty,
+                'stock' => $detail->product->stock,
+                'price' => $detail->price,
             ];
-        });
-        return response()->json($products);
+        })->filter()->values());
     }
 
     public function autocomplete(Request $request)
     {
-        $term = $request->get('term');
+        $term = trim((string)$request->get('term', ''));
         $sales = Sales::with('customer')
-            ->where('invoice_no', 'LIKE', "%{$term}%")
-            ->orWhereHas('customer', function ($q) use ($term) {
-                $q->where('customer_name', 'LIKE', "%{$term}%");
-            })
-            ->limit(10)
-            ->get();
-        $results = $sales->map(function ($sale) {
+            ->where(function ($q) use ($term) {
+                $q->where('invoice_no', 'LIKE', "%{$term}%")
+                    ->orWhereHas('customer', function ($customer) use ($term) {
+                        $customer->where('customer_name', 'LIKE', "%{$term}%");
+                    });
+            })->limit(10)->get();
+
+        return response()->json($sales->map(function ($sale) {
             return [
-                'id'    => $sale->id,
-                'label' => 'Invoice: '.$sale->invoice_no
-                        .' | Date: '.$sale->sale_date
-                        .' | Customer: '.($sale->customer->customer_name ?? ''),
-                'value' => $sale->invoice_no
+                'id' => $sale->id,
+                'label' => 'Invoice: ' . $sale->invoice_no . ' | Date: ' . $sale->sale_date . ' | Customer: ' . ($sale->customer->customer_name ?? ''),
+                'value' => $sale->invoice_no,
             ];
-        });
-        return response()->json($results);
+        }));
     }
+
     public function invoicePdf($id)
-{
-    $replacement = ProductReplacement::with([
-        'sale.customer',
-        'newProduct',
-    ])->findOrFail($id);
+    {
+        $replacement = ProductReplacement::with(['sale.customer', 'oldProduct', 'newProduct'])->findOrFail($id);
+        $oldSaleDetail = SaleDetail::with('product')->where('sale_id', $replacement->sale_id)
+            ->where('product_id', $replacement->old_product_id)->first();
+        $companyInfo = CompanyInfo::first();
 
-    $oldSaleDetail = SaleDetail::with('product')
-        ->where('sale_id', $replacement->sale_id)
-        ->where('product_id', $replacement->old_product_id)
-        ->first();
-
-    $companyInfo = CompanyInfo::first();
-
-    $html = view(
-    'replacement.invoice_pdf',
-    compact('replacement', 'oldSaleDetail', 'companyInfo')
-)->render();
-
-$mpdf = new \Mpdf\Mpdf([
-    'mode' => 'utf-8',
-    'format' => 'A4',
-    'default_font' => 'dejavusans',
-]);
-
-$mpdf->WriteHTML($html);
-
-return $mpdf->Output(
-    'replacement_invoice_' . $replacement->id . '.pdf',
-    \Mpdf\Output\Destination::DOWNLOAD
-);
+        $html = view('replacement.invoice_pdf', compact('replacement', 'oldSaleDetail', 'companyInfo'))->render();
+        $mpdf = new Mpdf(['mode' => 'utf-8', 'format' => 'A4', 'default_font' => 'dejavusans']);
+        $mpdf->WriteHTML($html);
+        return $mpdf->Output('replacement_invoice_' . $replacement->id . '.pdf', \Mpdf\Output\Destination::DOWNLOAD);
+    }
 }
-}
-
- 

@@ -25,6 +25,7 @@ use App\Http\Controllers\SalesReportController;
 use App\Http\Controllers\IpsCalculatorController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\OldProductExchangeController;
+use App\Http\Controllers\CustomerPaymentController;
 
 
 // Route::get('/', function () {
@@ -170,7 +171,19 @@ Route::get('/sale/transaction-history/pdf/{customerId}', [
     Route::put('sale/partial-payment/{id}/update', [SalesController::class, 'updatePartialPayment'])->name('sale.updatePartialPayment');
     Route::delete('sale/partial-payment/{id}/delete', [SalesController::class, 'deletePartialPayment'])->name('sale.deletePartialPayment');
     Route::get('sale/{id}/partial-payment-pdf', [SalesController::class, 'partialPaymentPdf'])->name('sale.partialPaymentPdf');
-    
+
+    Route::get('/customer-payment', [CustomerPaymentController::class, 'index'])->name('customer-payment.index');
+    Route::get('/customer-payment/create', [CustomerPaymentController::class,'create'])->name('customer-payment.create');
+    Route::post('/customer-payment/store', [CustomerPaymentController::class,'store'])->name('customer-payment.store');
+    Route::get('/customer-payment/{id}/edit', [CustomerPaymentController::class,'edit'])->name('customer-payment.edit');
+    Route::put('/customer-payment/{id}', [CustomerPaymentController::class,'update'])->name('customer-payment.update');
+    Route::delete('/customer-payment/{id}', [CustomerPaymentController::class,'destroy'])->name('customer-payment.destroy');
+    Route::get('/customer-payment/search-autocomplete',[CustomerPaymentController::class, 'searchAutocomplete'])->name('customer-payment.searchAutocomplete');
+    // AJAX Routes
+    Route::get('/customer-autocomplete', [CustomerPaymentController::class,'customerAutocomplete'])->name('customer.autocomplete');
+    Route::get('/customer/{customerId}/sales-invoices', [CustomerPaymentController::class,'customerInvoices'])->name('customer.sales-invoices');
+    Route::get('/sales-invoice/{id}/payment-info', [CustomerPaymentController::class,'invoiceInfo'])->name('sales.invoice-info');
+
     // sales report routes
     Route::get('/sales-report', [SalesReportController::class,'index'])->name('sales.report');
     Route::get('/sales-report/filter', [SalesReportController::class,'filter'])->name('sales.report.filter');
