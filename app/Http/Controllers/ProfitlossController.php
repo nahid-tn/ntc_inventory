@@ -11,72 +11,163 @@ use Mpdf\Config\FontVariables;
 
 class ProfitlossController extends Controller
 {
+    /*
+    |--------------------------------------------------------------------------
+    | Weight based old product IDs
+    |--------------------------------------------------------------------------
+    | Your exchange calculation uses product ID 1 and 2 as KG-based products.
+    | If these IDs are different in your database, change this array.
+    */
+    private const WEIGHT_PRODUCT_IDS = [1, 2];
+
+    private function isWeightProduct(?int $productId): bool
+    {
+        return in_array((int) $productId, self::WEIGHT_PRODUCT_IDS, true);
+    }
+
+    private function getExchangeBasis(object $row, string $type): float
+    {
+        $productId = $type === 'given'
+            ? (int) $row->exchange_product_id
+            : (int) $row->old_product_id;
+
+        $qty = $type === 'given'
+            ? (float) ($row->exchange_qty ?? 0)
+            : (float) ($row->old_qty ?? 0);
+
+        $weight = $type === 'given'
+            ? (float) ($row->exchange_weight_kg ?? 0)
+            : (float) ($row->old_weight_kg ?? 0);
+
+        // Weight products: use KG as the costing/selling basis.
+        if ($this->isWeightProduct($productId)) {
+            return $weight > 0 ? $weight : $qty;
+        }
+
+        // Other products: use normal quantity.
+        return $qty > 0 ? $qty : $weight;
+    }
+
     private function buildReport(Request $request): array
     {
-        $startDate = Carbon::parse($request->input('start_date', now()->startOfMonth()->toDateString()))->startOfDay();
-        $endDate = Carbon::parse($request->input('end_date', now()->endOfMonth()->toDateString()))->endOfDay();
+        $startDate = Carbon::parse(
+            $request->input('start_date', now()->startOfMonth()->toDateString())
+        )->startOfDay();
+
+        $endDate = Carbon::parse(
+            $request->input('end_date', now()->endOfMonth()->toDateString())
+        )->endOfDay();
+
+        /*
+        |--------------------------------------------------------------------------
+        | 1. NEW PRODUCT SALES
+        |--------------------------------------------------------------------------
+        */
         $saleLines = DB::table('sale_details as sd')
             ->join('sales as s', 's.id', '=', 'sd.sale_id')
             ->join('products as p', 'p.id', '=', 'sd.product_id')
-            ->whereBetween('s.sale_date', [$startDate->toDateString(), $endDate->toDateString()])
-            ->select('sd.id', 'sd.product_id', 'p.product_name', 'sd.qty', 'sd.price as sale_price',
-                'sd.total as line_total', 's.id as sale_id', 's.sale_date', 's.subtotal as invoice_subtotal',
-                's.discount_amount as invoice_discount')
-            ->orderBy('s.sale_date')->orderBy('sd.id')->get();
+            ->whereBetween('s.sale_date', [
+                $startDate->toDateString(),
+                $endDate->toDateString()
+            ])
+            ->select(
+                'sd.id',
+                'sd.product_id',
+                'p.product_name',
+                'sd.qty',
+                'sd.price as sale_price',
+                'sd.total as line_total',
+                's.id as sale_id',
+                's.sale_date',
+                's.subtotal as invoice_subtotal',
+                's.discount_amount as invoice_discount'
+            )
+            ->orderBy('s.sale_date')
+            ->orderBy('sd.id')
+            ->get();
 
-        $costCache = [];
-        $newProducts = $saleLines->groupBy('product_id')->map(function ($lines) use (&$costCache) {
-            $first = $lines->first();
-            $qty = 0.0; $sale = 0.0; $cost = 0.0; $saleBeforeDiscount = 0.0; $discount = 0.0;
+        $newProductCostCache = [];
 
-            foreach ($lines as $line) {
-                $lineQty = (float) $line->qty;
-                $lineGross = (float) $line->line_total;
-                $invoiceSubtotal = (float) $line->invoice_subtotal;
-                $invoiceDiscount = (float) $line->invoice_discount;
-                $lineDiscount = $invoiceSubtotal > 0 ? $invoiceDiscount * ($lineGross / $invoiceSubtotal) : 0;
-                $netLineSale = $lineGross - $lineDiscount;
+        $newProducts = $saleLines
+            ->groupBy('product_id')
+            ->map(function ($lines) use (&$newProductCostCache) {
+                $first = $lines->first();
 
-                $cacheKey = $line->product_id . '|' . $line->sale_date;
-                if (!array_key_exists($cacheKey, $costCache)) {
-                    $costCache[$cacheKey] = $this->weightedAverageCost((int) $line->product_id, $line->sale_date);
+                $qty = 0;
+                $sale = 0;
+                $cost = 0;
+                $saleBeforeDiscount = 0;
+                $discount = 0;
+
+                foreach ($lines as $line) {
+                    $lineQty = (float) $line->qty;
+                    $lineGross = (float) $line->line_total;
+                    $invoiceSubtotal = (float) $line->invoice_subtotal;
+                    $invoiceDiscount = (float) $line->invoice_discount;
+
+                    $lineDiscount = $invoiceSubtotal > 0
+                        ? $invoiceDiscount * ($lineGross / $invoiceSubtotal)
+                        : 0;
+
+                    $netLineSale = $lineGross - $lineDiscount;
+                    $cacheKey = $line->product_id . '|' . $line->sale_date;
+
+                    if (!array_key_exists($cacheKey, $newProductCostCache)) {
+                        $newProductCostCache[$cacheKey] = $this->latestPurchaseUnitCost(
+                            (int) $line->product_id,
+                            $line->sale_date
+                        );
+                    }
+
+                    $unitCost = $newProductCostCache[$cacheKey];
+
+                    $qty += $lineQty;
+                    $saleBeforeDiscount += $lineGross;
+                    $discount += $lineDiscount;
+                    $sale += $netLineSale;
+                    $cost += $lineQty * $unitCost;
                 }
-                $unitCost = $costCache[$cacheKey];
 
-                $qty += $lineQty;
-                $saleBeforeDiscount += $lineGross;
-                $discount += $lineDiscount;
-                $sale += $netLineSale;
-                $cost += $lineQty * $unitCost;
-            }
+                return (object) [
+                    'product_id' => $first->product_id,
+                    'product_name' => $first->product_name,
+                    'total_qty' => $qty,
+                    'purchase_price' => $qty > 0 ? $cost / $qty : 0,
+                    'sale_price' => $qty > 0 ? $sale / $qty : 0,
+                    'total_cost' => $cost,
+                    'total_sale_without_discount' => $saleBeforeDiscount,
+                    'product_discount' => 0,
+                    'sale_discount' => $discount,
+                    'total_sale' => $sale,
+                    'profit_without_discount' => $saleBeforeDiscount - $cost,
+                    'profit_loss' => $sale - $cost,
+                ];
+            })
+            ->values();
 
-            return (object) [
-                'product_id' => $first->product_id,
-                'product_name' => $first->product_name,
-                'total_qty' => $qty,
-                'purchase_price' => $qty > 0 ? $cost / $qty : 0,
-                'sale_price' => $qty > 0 ? $sale / $qty : 0,
-                'total_cost' => $cost,
-                'total_sale_without_discount' => $saleBeforeDiscount,
-                'product_discount' => 0,
-                'sale_discount' => $discount,
-                'total_sale' => $sale,
-                'profit_without_discount' => $saleBeforeDiscount - $cost,
-                'profit_loss' => $sale - $cost,
-            ];
-        })->values();
-
+        /*
+        |--------------------------------------------------------------------------
+        | 2. NORMAL OLD PRODUCT SALES
+        |--------------------------------------------------------------------------
+        */
         $oldProducts = DB::table('old_product_sale_details as osd')
             ->join('old_product_sales as os', 'os.id', '=', 'osd.sale_id')
             ->join('old_products as op', 'op.id', '=', 'osd.old_product_id')
-            ->whereBetween('os.sale_date', [$startDate->toDateString(), $endDate->toDateString()])
-            ->select('osd.old_product_id', 'op.product_name',
+            ->whereBetween('os.sale_date', [
+                $startDate->toDateString(),
+                $endDate->toDateString()
+            ])
+            ->select(
+                'osd.old_product_id',
+                'op.product_name',
                 DB::raw('SUM(osd.qty) as total_qty'),
                 DB::raw('SUM(osd.qty * osd.buy_price) as total_cost'),
                 DB::raw('SUM(osd.subtotal) as total_sale'),
                 DB::raw('AVG(osd.buy_price) as purchase_price'),
-                DB::raw('AVG(osd.price) as sale_price'))
-            ->groupBy('osd.old_product_id', 'op.product_name')->get()
+                DB::raw('AVG(osd.price) as sale_price')
+            )
+            ->groupBy('osd.old_product_id', 'op.product_name')
+            ->get()
             ->map(function ($row) {
                 $row->total_sale_without_discount = (float) $row->total_sale;
                 $row->product_discount = 0;
@@ -86,104 +177,332 @@ class ProfitlossController extends Controller
                 return $row;
             });
 
+        /*
+        |--------------------------------------------------------------------------
+        | 3. OLD PRODUCT EXCHANGE
+        |--------------------------------------------------------------------------
+        */
+        $exchangeRows = DB::table('old_product_exchanges')
+            ->whereBetween('exchange_date', [
+                $startDate->toDateString(),
+                $endDate->toDateString()
+            ])
+            ->where('status', 'completed')
+            ->whereNull('cancelled_at')
+            ->orderBy('exchange_date')
+            ->orderBy('id')
+            ->get();
+
+        $exchangeCostCache = [];
+
+        /*
+        | 3A. PRODUCTS GIVEN TO CUSTOMER
+        | Quantity is zero for KG-based products in some exchange records.
+        | For those products, exchange_weight_kg is the calculation basis.
+        */
+        $exchangeProducts = $exchangeRows
+            ->groupBy('exchange_product_id')
+            ->map(function ($rows) use (&$exchangeCostCache) {
+                $first = $rows->first();
+                $totalQty = 0;
+                $totalWeight = 0;
+                $totalBasis = 0;
+                $totalSale = 0;
+                $totalCost = 0;
+
+                foreach ($rows as $row) {
+                    $productId = (int) $row->exchange_product_id;
+                    $qty = (float) ($row->exchange_qty ?? 0);
+                    $weight = (float) ($row->exchange_weight_kg ?? 0);
+                    $isWeight = $this->isWeightProduct($productId);
+                    $basis = $isWeight ? ($weight > 0 ? $weight : $qty) : ($qty > 0 ? $qty : $weight);
+
+                    $cacheKey = $productId . '|' . $row->exchange_date;
+
+                    if (!array_key_exists($cacheKey, $exchangeCostCache)) {
+                        $exchangeCostCache[$cacheKey] = $this->latestOldProductPurchaseCost(
+                            $productId,
+                            $row->exchange_date
+                        );
+                    }
+
+                    $unitCost = $exchangeCostCache[$cacheKey];
+
+                    $totalQty += $qty;
+                    $totalWeight += $weight;
+                    $totalBasis += $basis;
+                    $totalSale += (float) ($row->exchange_total ?? 0);
+                    $totalCost += $basis * $unitCost;
+                }
+
+                $isWeight = $this->isWeightProduct((int) $first->exchange_product_id);
+                $displayQty = $isWeight ? $totalWeight : $totalQty;
+                $displayUnit = $isWeight ? 'KG' : ($first->exchange_unit ?? 'টি');
+
+                return (object) [
+                    'product_id' => $first->exchange_product_id,
+                    'product_name' => $first->exchange_product_name,
+                    'total_qty' => $totalQty,
+                    'total_weight_kg' => $totalWeight,
+                    'display_qty' => $displayQty > 0 ? $displayQty : $totalBasis,
+                    'display_unit' => $displayUnit,
+                    'purchase_price' => $totalBasis > 0 ? $totalCost / $totalBasis : 0,
+                    'sale_price' => $totalBasis > 0 ? $totalSale / $totalBasis : 0,
+                    'total_sale' => $totalSale,
+                    'total_cost' => $totalCost,
+                    'profit_loss' => $totalSale - $totalCost,
+                ];
+            })
+            ->values();
+
+        /*
+        | 3B. PRODUCTS RECEIVED FROM CUSTOMER
+        | For KG-based products use old_weight_kg, not old_qty, as the basis.
+        | old_total is stock acquisition value, not sales revenue.
+        */
+        $exchangeReceivedProducts = $exchangeRows
+            ->groupBy('old_product_id')
+            ->map(function ($rows) {
+                $first = $rows->first();
+                $totalQty = 0;
+                $totalWeight = 0;
+                $totalBasis = 0;
+                $totalValue = 0;
+
+                foreach ($rows as $row) {
+                    $productId = (int) $row->old_product_id;
+                    $qty = (float) ($row->old_qty ?? 0);
+                    $weight = (float) ($row->old_weight_kg ?? 0);
+                    $isWeight = $this->isWeightProduct($productId);
+                    $basis = $isWeight ? ($weight > 0 ? $weight : $qty) : ($qty > 0 ? $qty : $weight);
+
+                    $totalQty += $qty;
+                    $totalWeight += $weight;
+                    $totalBasis += $basis;
+                    $totalValue += (float) ($row->old_total ?? 0);
+                }
+
+                $isWeight = $this->isWeightProduct((int) $first->old_product_id);
+                $displayQty = $isWeight ? $totalWeight : $totalQty;
+                $displayUnit = $isWeight ? 'KG' : ($first->old_unit ?? 'টি');
+
+                return (object) [
+                    'product_id' => $first->old_product_id,
+                    'product_name' => $first->old_product_name,
+                    'total_qty' => $totalQty,
+                    'total_weight_kg' => $totalWeight,
+                    'display_qty' => $displayQty > 0 ? $displayQty : $totalBasis,
+                    'display_unit' => $displayUnit,
+                    'total_cost' => $totalValue,
+                    'purchase_price' => $totalBasis > 0 ? $totalValue / $totalBasis : 0,
+                ];
+            })
+            ->values();
+
+        $exchangeFee = (float) $exchangeRows->sum('exchange_fee');
+        $weightAdjustment = (float) $exchangeRows->sum('weight_adjustment');
+        $exchangeReceivedValue = (float) $exchangeRows->sum('old_total');
+        $exchangeGivenValue = (float) $exchangeRows->sum('exchange_total');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 4. DAILY EXPENSES
+        |--------------------------------------------------------------------------
+        */
         $expenses = (float) DB::table('expenses')
-            ->whereBetween('expense_date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->whereBetween('expense_date', [
+                $startDate->toDateString(),
+                $endDate->toDateString()
+            ])
             ->sum('total');
 
-        // Informational only: purchase freight is already capitalized into product unit cost.
+        /*
+        |--------------------------------------------------------------------------
+        | 5. PURCHASE TRANSPORT
+        |--------------------------------------------------------------------------
+        | Informational only: already allocated into landed purchase cost.
+        */
         $transport = (float) DB::table('purchases')
-            ->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->whereBetween('date', [
+                $startDate->toDateString(),
+                $endDate->toDateString()
+            ])
             ->sum('shipping_amount');
-        $totalSale = (float) $newProducts->sum('total_sale') + (float) $oldProducts->sum('total_sale');
-        $totalSaleWithoutDiscount = (float) $newProducts->sum('total_sale_without_discount') + (float) $oldProducts->sum('total_sale_without_discount');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 6. FINAL PROFIT & LOSS
+        |--------------------------------------------------------------------------
+        */
+        $newProductSale = (float) $newProducts->sum('total_sale');
+        $normalOldProductSale = (float) $oldProducts->sum('total_sale');
+
+        $exchangeIncome = $exchangeGivenValue + $exchangeFee + $weightAdjustment;
+
+        $totalSale = $newProductSale + $normalOldProductSale + $exchangeIncome;
+
+        $totalSaleWithoutDiscount =
+            (float) $newProducts->sum('total_sale_without_discount')
+            + (float) $oldProducts->sum('total_sale_without_discount')
+            + $exchangeGivenValue
+            + $exchangeFee
+            + $weightAdjustment;
+
         $totalDiscount = (float) $newProducts->sum('sale_discount');
-        $totalCost = (float) $newProducts->sum('total_cost') + (float) $oldProducts->sum('total_cost');
+
+        $newProductCost = (float) $newProducts->sum('total_cost');
+        $normalOldProductCost = (float) $oldProducts->sum('total_cost');
+        $exchangeProductCost = (float) $exchangeProducts->sum('total_cost');
+
+        $totalCost = $newProductCost + $normalOldProductCost + $exchangeProductCost;
+
         $grossProfit = $totalSale - $totalCost;
         $grossProfitWithoutDiscount = $totalSaleWithoutDiscount - $totalCost;
         $netProfit = $grossProfit - $expenses;
 
-        return compact('startDate', 'endDate', 'newProducts', 'oldProducts', 'expenses', 'transport',
-            'totalSale', 'totalSaleWithoutDiscount', 'totalDiscount', 'totalCost', 'grossProfit',
-            'grossProfitWithoutDiscount', 'netProfit');
+        $totalExchangeCount = $exchangeRows->count();
+
+        return compact(
+            'startDate',
+            'endDate',
+            'newProducts',
+            'oldProducts',
+            'exchangeProducts',
+            'exchangeReceivedProducts',
+            'exchangeFee',
+            'weightAdjustment',
+            'exchangeReceivedValue',
+            'exchangeGivenValue',
+            'exchangeIncome',
+            'totalExchangeCount',
+            'newProductSale',
+            'normalOldProductSale',
+            'exchangeProductCost',
+            'expenses',
+            'transport',
+            'totalSale',
+            'totalSaleWithoutDiscount',
+            'totalDiscount',
+            'totalCost',
+            'grossProfit',
+            'grossProfitWithoutDiscount',
+            'netProfit'
+        );
     }
 
-    private function weightedAverageCost(int $productId, string $asOfDate): float
+    private function latestPurchaseUnitCost(int $productId, string $asOfDate): float
     {
-        $purchaseRows = DB::table('purchase_details as pd')
-            ->join('purchases as pu', 'pu.id', '=', 'pd.purchase_id')
+        /*
+        |--------------------------------------------------------------------------
+        | Latest purchase of this product up to the sale date
+        |--------------------------------------------------------------------------
+        | Transport is allocated to each purchase line in proportion to that
+        | line's purchase value. The invoice subtotal is recalculated from
+        | purchase_details so allocation does not depend on purchases.subtotal.
+        */
+        $purchase = DB::table('purchase_details as pd')
+            ->join('purchases as p', 'p.id', '=', 'pd.purchase_id')
             ->where('pd.product_id', $productId)
-            ->whereDate('pu.date', '<=', $asOfDate)
-            ->select('pd.qty', 'pd.price', 'pd.total', 'pu.subtotal', 'pu.shipping_amount', 'pu.Invoice_no')
-            ->get();
-        $totalQty = 0.0;
-        $totalLandedCost = 0.0;
-        $invoiceInfo = [];
-        foreach ($purchaseRows as $row) {
-            $qty = (float) $row->qty;
-            $lineValue = (float) $row->total;
-            $invoiceSubtotal = (float) $row->subtotal;
-            $freightShare = $invoiceSubtotal > 0
-                ? (float) $row->shipping_amount * ($lineValue / $invoiceSubtotal)
-                : 0;
-            $totalQty += $qty;
-            $totalLandedCost += $lineValue + $freightShare;
-            $invoiceInfo[$row->Invoice_no] = [
-                'subtotal' => $invoiceSubtotal,
-                'shipping' => (float) $row->shipping_amount,
-            ];
+            ->whereDate('p.date', '<=', $asOfDate)
+            ->where('pd.qty', '>', 0)
+            ->orderByDesc('p.date')
+            ->orderByDesc('p.id')
+            ->orderByDesc('pd.id')
+            ->select(
+                'pd.id',
+                'pd.purchase_id',
+                'pd.qty',
+                'pd.price',
+                'pd.total',
+                'p.shipping_amount'
+            )
+            ->first();
+
+        if (!$purchase) {
+            return (float) (
+                DB::table('products')
+                    ->where('id', $productId)
+                    ->value('purchase_price') ?? 0
+            );
         }
 
-        if (!empty($invoiceInfo)) {
-            $returns = DB::table('purchase_return_items as pri')
-                ->join('purchase_returns as pr', 'pr.id', '=', 'pri.purchase_return_id')
-                ->where('pri.product_id', $productId)
-                ->whereDate('pr.return_date', '<=', $asOfDate)
-                ->select('pri.qty', 'pri.price', 'pri.total', 'pr.invoice_no')
-                ->get();
+        $qty = (float) $purchase->qty;
 
-            foreach ($returns as $return) {
-                $invoice = $invoiceInfo[$return->invoice_no] ?? null;
-                if (!$invoice) {
-                    // Legacy return cannot be linked to an original purchase invoice; reverse goods value only.
-                    $returnQty = (float) $return->qty;
-                    $returnCost = (float) $return->total;
-                } else {
-                    $returnQty = (float) $return->qty;
-                    $returnValue = (float) $return->total;
-                    $freightReverse = $invoice['subtotal'] > 0
-                        ? $invoice['shipping'] * ($returnValue / $invoice['subtotal'])
-                        : 0;
-                    $returnCost = $returnValue + $freightReverse;
-                }
-                $totalQty -= $returnQty;
-                $totalLandedCost -= $returnCost;
-            }
+        if ($qty <= 0) {
+            return 0;
         }
 
-        if ($totalQty > 0) {
-            return max(0, $totalLandedCost / $totalQty);
+        // Use stored line total; if it is empty/zero, calculate qty × unit price.
+        $lineTotal = (float) ($purchase->total ?? 0);
+
+        if ($lineTotal <= 0) {
+            $lineTotal = $qty * (float) ($purchase->price ?? 0);
         }
-        return (float) (DB::table('products')->where('id', $productId)->value('purchase_price') ?? 0);
+
+        // Recalculate this invoice's goods subtotal from all purchase detail rows.
+        $invoiceSubtotal = (float) DB::table('purchase_details')
+            ->where('purchase_id', $purchase->purchase_id)
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN total > 0 THEN total ELSE qty * price END), 0) as calculated_subtotal'
+            )
+            ->value('calculated_subtotal');
+
+        $shipping = (float) ($purchase->shipping_amount ?? 0);
+
+        // Allocate invoice transport proportionally to this product line value.
+        $shippingShare = ($invoiceSubtotal > 0 && $shipping != 0)
+            ? $shipping * ($lineTotal / $invoiceSubtotal)
+            : 0;
+
+        // Landed unit cost = purchase unit cost + allocated transport per unit.
+        return ($lineTotal + $shippingShare) / $qty;
+    }
+
+    private function latestOldProductPurchaseCost(int $oldProductId, string $asOfDate): float
+    {
+        $purchaseDetail = DB::table('old_product_purchase_details as opd')
+            ->join('old_product_purchases as op', 'op.id', '=', 'opd.old_product_purchase_id')
+            ->where('opd.old_product_id', $oldProductId)
+            ->whereDate('op.purchase_date', '<=', $asOfDate)
+            ->where('opd.qty', '>', 0)
+            ->orderByDesc('op.purchase_date')
+            ->orderByDesc('op.id')
+            ->orderByDesc('opd.id')
+            ->select('opd.qty', 'opd.total_amount')
+            ->first();
+
+        if ($purchaseDetail && (float) $purchaseDetail->qty > 0) {
+            return (float) $purchaseDetail->total_amount / (float) $purchaseDetail->qty;
+        }
+
+        // For weight-based old products this fallback price must be stored per KG.
+        return (float) (DB::table('old_products')->where('id', $oldProductId)->value('price') ?? 0);
     }
 
     public function profitLossReport(Request $request)
     {
-        $data = $this->buildReport($request);
-        return view('reports.profit_loss', $data);
+        return view('reports.profit_loss', $this->buildReport($request));
     }
 
     public function profitLossPdf(Request $request)
     {
         $data = $this->buildReport($request);
         $data['company'] = DB::table('company_info')->first();
+
         $config = (new ConfigVariables())->getDefaults();
         $fontConfig = (new FontVariables())->getDefaults();
+
         $mpdf = new Mpdf([
             'mode' => 'utf-8',
             'format' => 'A4-L',
             'fontDir' => array_merge($config['fontDir'], [public_path('fonts')]),
             'fontdata' => $fontConfig['fontdata'] + [
-                'solaimanlipi' => ['R' => 'SolaimanLipi.ttf', 'B' => 'SolaimanLipi.ttf', 'useOTL' => 0xFF, 'useKashida' => 75],
+                'solaimanlipi' => [
+                    'R' => 'SolaimanLipi.ttf',
+                    'B' => 'SolaimanLipi.ttf',
+                    'useOTL' => 0xFF,
+                    'useKashida' => 75,
+                ],
             ],
             'default_font' => 'solaimanlipi',
             'autoScriptToLang' => true,
@@ -195,6 +514,7 @@ class ProfitlossController extends Controller
 
         $html = view('reports.profit_loss_pdf', $data)->render();
         $mpdf->WriteHTML($html);
+
         return $mpdf->Output('profit-loss-report.pdf', 'I');
     }
 }

@@ -207,8 +207,7 @@ Route::get('/sale/transaction-history/pdf/{customerId}', [
     Route::get('/profitloss', [ProfitlossController::class, 'profitLoss'])->name('ProfitLos.profitlos');
     Route::get('/profit-loss', [ProfitLossController::class, 'index'])->name('ProfitLos.report');
     Route::get('/reports/profit-loss', [ProfitlossController::class, 'profitLossReport'])->name('reports.profit_loss')->middleware('admin');
-    Route::get('/reports/profit-loss/pdf', [ProfitlossController::class, 'profitLossPdf'])
-    ->name('reports.profit_loss_pdf');
+    Route::get('/reports/profit-loss/pdf', [ProfitlossController::class, 'profitLossPdf'])->name('reports.profit_loss_pdf');
 
 
 
