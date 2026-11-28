@@ -45,6 +45,8 @@ class SupplierController extends Controller
             'supplier_name'  => 'required|string|max:255',
             'mobile'         => 'required|digits:11',
             'BankName'       => 'nullable|string|max:255',
+            'BranchName'     => 'nullable|string|max:255',
+            'AccountName'    => 'nullable|string|max:255',
             'AccountNumber'  => 'nullable|digits:11',
             'address'        => 'required|string|max:500',
         ]);
@@ -52,7 +54,9 @@ class SupplierController extends Controller
         $supplier = new Supplier();
         $supplier->supplier_name  = $request->supplier_name;
         $supplier->mobile         = $request->mobile;
-        $supplier->BankName       = $request->BankName;          
+        $supplier->BankName       = $request->BankName;
+        $supplier->BranchName     = $request->BranchName;
+        $supplier->AccountName    = $request->AccountName;
         $supplier->AccountNumber  = $request->AccountNumber; 
         $supplier->address        = $request->address;
         $supplier->save();
@@ -67,17 +71,44 @@ class SupplierController extends Controller
         return View('supplier.edit', compact('suppliers'));
     }
 
+    // public function update(Request $request, $id)
+    // {
+    //     $suppliers = Supplier::findorfail($id);
+    //     $suppliers->supplier_name=$request->supplier_name;
+    //     $suppliers->BankName = $request->BankName;          
+    //     $suppliers->AccountNumber = $request->AccountNumber; 
+    //     $suppliers->mobile=$request->mobile;
+    //     $suppliers->address=$request->address;
+    //     $suppliers->save();
+    //     $suppliers = Supplier::all();
+    //     return View('supplier.index', compact('suppliers'));
+    // }
+
     public function update(Request $request, $id)
     {
-        $suppliers = Supplier::findorfail($id);
-        $suppliers->supplier_name=$request->supplier_name;
-        $suppliers->BankName = $request->BankName;          
-        $suppliers->AccountNumber = $request->AccountNumber; 
-        $suppliers->mobile=$request->mobile;
-        $suppliers->address=$request->address;
-        $suppliers->save();
-        $suppliers = Supplier::all();
-        return View('supplier.index', compact('suppliers'));
+        $request->validate([
+            'supplier_name' => 'required|string|max:255',
+            'BankName' => 'nullable|string|max:255',
+            'BranchName' => 'nullable|string|max:255',
+            'AccountName' => 'nullable|string|max:255',
+            'AccountNumber' => 'nullable|string|max:255',
+            'mobile' => 'nullable|string|max:20',
+            'address' => 'nullable|string|max:500',
+        ]);
+
+        $supplier = Supplier::findOrFail($id);
+        $supplier->supplier_name = $request->supplier_name;
+        $supplier->BankName = $request->BankName;
+        $supplier->BranchName = $request->BranchName;
+        $supplier->AccountName = $request->AccountName;
+        $supplier->AccountNumber = $request->AccountNumber;
+        $supplier->mobile = $request->mobile;
+        $supplier->address = $request->address;
+        $supplier->save();
+
+        return redirect()
+            ->route('supplier.index')
+            ->with('success', 'Supplier successfully updated!');
     }
 
     public function Destry($id)

@@ -10,6 +10,8 @@ class supplier extends Model
     protected $fillable = [
         'supplier_name',
         'BankName',
+        'BranchName',
+        'AccountName',
         'AccountNumber',
         'mobile',
         'address',

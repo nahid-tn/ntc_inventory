@@ -35,9 +35,9 @@
                             <thead class="thead-light">
                                 <tr>
                                     <th scope="col">Sl No.</th>
-                                    <th scope="col">Supplier Name</th>
+                                    <th scope="col">Supplier Name & Mobile</th>
                                     <th scope="col">Bank Account Number</th>
-                                    <th scope="col">Mobile No.</th>
+                                    {{-- <th scope="col">Mobile No.</th> --}}
                                     <th scope="col">Address</th>
                                     <th scope="col">Action</th>
                                 </tr>
@@ -46,9 +46,9 @@
                                 @forelse ($suppliers as $index => $supplier)
                                     <tr>
                                         <td>{{ $index + 1 }}</td>
-                                        <td>{{ $supplier->supplier_name }}</td>
-                                        <td>{{ $supplier->BankName }}</td>
-                                        <td>{{ $supplier->mobile }}</td>
+                                        <td>{{ $supplier->supplier_name }}<br>{{ $supplier->mobile }}</td>
+                                        <td><strong>Bank:</strong> {{ $supplier->BankName }}<br><strong>Branch:</strong> {{ $supplier->BranchName }}<br><strong>AccountName:</strong> {{ $supplier->AccountName }}<br><strong>AccountNumber:</strong> {{ $supplier->AccountNumber }}</td>
+                                        {{-- <td>{{ $supplier->mobile }}</td> --}}
                                         <td>{{ $supplier->address }}</td>
                                         <td class="text-nowrap">
                                             <!-- Ledger Button -->

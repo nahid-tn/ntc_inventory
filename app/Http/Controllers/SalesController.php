@@ -34,14 +34,16 @@ class SalesController extends Controller
             'receivedPayments'
         ]);
 
+        // Invoice Search
         if ($request->filled('invoice')) {
             $query->where('invoice_no', 'like', '%' . $request->invoice . '%');
         }
 
+        // Customer Search
         if ($request->filled('customer')) {
             $query->whereHas('customer', function ($q) use ($request) {
                 $q->where('customer_name', 'like', '%' . $request->customer . '%')
-                  ->orWhere('mobile', 'like', '%' . $request->customer . '%');
+                ->orWhere('mobile', 'like', '%' . $request->customer . '%');
             });
         }
 
@@ -49,14 +51,19 @@ class SalesController extends Controller
             $query->where('customer_id', $request->customer_id);
         }
 
+        // Date Filter
         if ($request->filled('from_date') && $request->filled('to_date')) {
-            $query->whereBetween('sale_date', [$request->from_date, $request->to_date]);
+            $query->whereBetween('sale_date', [
+                $request->from_date,
+                $request->to_date
+            ]);
         } elseif ($request->filled('from_date')) {
             $query->whereDate('sale_date', '>=', $request->from_date);
         } elseif ($request->filled('to_date')) {
             $query->whereDate('sale_date', '<=', $request->to_date);
         }
 
+        // Product Filter
         if ($request->filled('product_id')) {
             $query->where(function ($q) use ($request) {
                 $q->whereHas('details.product', function ($subQ) use ($request) {
@@ -67,61 +74,103 @@ class SalesController extends Controller
             });
         }
 
+        // Sales Pagination
         $sales = $query->orderBy('sale_date', 'desc')
-                    ->orderBy('id', 'desc')
-                    ->paginate(15)
-                    ->withQueryString();
+            ->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString();
 
-        $customerIds = $sales->pluck('customer_id')->filter()->unique()->values();
-        $customerDueTotals = [];
+        /*
+        |--------------------------------------------------------------------------
+        | Calculate Individual Sale Due & Customer Total Balance
+        |--------------------------------------------------------------------------
+        */
 
-        if ($customerIds->isNotEmpty()) {
-            $allSalesForCustomers = Sales::whereIn('customer_id', $customerIds)
-                ->with(['receivedPayments'])
-                ->get();
+       $customerIds = $sales->pluck('customer_id')
+    ->filter()
+    ->unique()
+    ->values();
 
-            foreach ($allSalesForCustomers as $sale) {
-                $paidFromSale     = $sale->paid_amount ?? 0;
-                $paidFromReceived = $sale->receivedPayments->sum('amount') ?? 0;
-                $totalPaid        = $paidFromSale + $paidFromReceived;
-                $due = $sale->total_amount - $totalPaid;
-                if (!isset($customerDueTotals[$sale->customer_id])) {
-                    $customerDueTotals[$sale->customer_id] = 0;
-                }
-                $customerDueTotals[$sale->customer_id] += $due;
-            }
+$customerDueTotals = [];
+
+if ($customerIds->isNotEmpty()) {
+
+    $allSalesForCustomers = Sales::whereIn('customer_id', $customerIds)
+        ->with('receivedPayments')
+        ->get();
+
+    foreach ($allSalesForCustomers as $sale) {
+
+        $paidFromSale = (float) ($sale->paid_amount ?? 0);
+
+        $paidFromReceived = (float) (
+            $sale->receivedPayments->sum('amount')
+        );
+
+        $totalPaid = $paidFromSale + $paidFromReceived;
+
+        // অতিরিক্ত পেমেন্টও মোট হিসাবে সমন্বয় হবে
+        $due = (float) $sale->total_amount - $totalPaid;
+
+        if (!isset($customerDueTotals[$sale->customer_id])) {
+            $customerDueTotals[$sale->customer_id] = 0;
         }
 
-        $totalDue = Sales::with(['receivedPayments'])
+        $customerDueTotals[$sale->customer_id] += $due;
+    }
+}
+        /*
+        // প্রতিটি Invoice-এর আলাদা Due / অতিরিক্ত Payment
+        /*
+        |--------------------------------------------------------------------------
+        | Overall Due
+        |--------------------------------------------------------------------------
+        */
+
+        $totalDue = Sales::with('receivedPayments')
             ->get()
             ->sum(function ($sale) {
-                $paidFromSale     = $sale->paid_amount ?? 0;
-                $paidFromReceived = $sale->receivedPayments->sum('amount') ?? 0;
-                $totalPaid        = $paidFromSale + $paidFromReceived;
-                return $sale->total_amount - $totalPaid;
+                $paidFromSale = (float) ($sale->paid_amount ?? 0);
+                $paidFromReceived = (float) $sale->receivedPayments->sum('amount');
+                $totalPaid = $paidFromSale + $paidFromReceived;
+                return (float) $sale->total_amount - $totalPaid;
             });
 
-        $totalCustomers  = Customer::count();
+        /*
+        |--------------------------------------------------------------------------
+        | Dashboard Statistics
+        |--------------------------------------------------------------------------
+        */
+
+        $totalCustomers = Customer::count();
         $totalSalesCount = Sales::count();
         $todaySales = Sales::whereDate('sale_date', Carbon::today())->get();
-        $todaySalesCount  = $todaySales->count();
+        $todaySalesCount = $todaySales->count();
         $todaySalesAmount = $todaySales->sum('total_amount');
         $todaySaleItems = \DB::table('sale_details')
             ->whereDate('created_at', Carbon::today())
             ->sum('qty');
         $monthlySales = Sales::whereMonth('sale_date', Carbon::now()->month)
-                            ->whereYear('sale_date', Carbon::now()->year)
-                            ->get();
-        $monthlySalesCount  = $monthlySales->count();
+            ->whereYear('sale_date', Carbon::now()->year)
+            ->get();
+        $monthlySalesCount = $monthlySales->count();
         $monthlySalesAmount = $monthlySales->sum('total_amount');
         $filteredSalesCount = (clone $query)->count();
         return view('sale.index', compact(
-            'sales', 'customerDueTotals', 'totalDue', 'totalCustomers',
-            'totalSalesCount', 'todaySaleItems', 'todaySalesCount',
-            'todaySalesAmount', 'monthlySalesCount', 'monthlySalesAmount',
+            'sales',
+            'customerDueTotals',
+            'totalDue',
+            'totalCustomers',
+            'totalSalesCount',
+            'todaySaleItems',
+            'todaySalesCount',
+            'todaySalesAmount',
+            'monthlySalesCount',
+            'monthlySalesAmount',
             'filteredSalesCount'
         ));
     }
+
 
     public function createForm()
     {

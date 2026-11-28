@@ -46,7 +46,22 @@
                                        placeholder="Optional">
                                 <datalist id="bankList"></datalist>
                             </div>
-
+                            <div class="form-group col-md-6">
+                                <label>Branch Name</label>
+                                <input type="text"
+                                       name="BranchName"
+                                       id="BranchName"
+                                       class="form-control"
+                                       placeholder="Optional">
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label>Account Name</label>
+                                <input type="text"
+                                       name="AccountName"
+                                       id="AccountName"
+                                       class="form-control"
+                                       placeholder="Optional">
+                            </div>
                             <div class="form-group col-md-6 d-none" id="accountNumberWrapper">
                                 <label>Account Number</label>
                                 <input type="text"

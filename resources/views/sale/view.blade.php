@@ -398,8 +398,11 @@
                             <tr><th colspan="5" class="summary-label">পরিশোধিত পরিমাণ:</th><td class="text-right paid">{{ toBnNumber($totalPaid, 2) }}</td></tr>
                             @if($dueAmount > 0.009)
                                 <tr><th colspan="5" class="summary-label">বর্তমান চালানের বাকি:</th><td class="text-right negative">{{ toBnNumber($dueAmount, 2) }}</td></tr>
-                            @elseif($dueAmount < -0.009)
-                                <tr><th colspan="5" class="summary-label">অতিরিক্ত পরিশোধ:</th><td class="text-right negative">{{ toBnNumber(abs($dueAmount), 2) }}</td></tr>
+                          @elseif($dueAmount < -0.009)
+                                <tr>
+                                    <th colspan="5" class="summary-label">অতিরিক্ত পরিশোধ:</th>
+                                    <td class="text-right negative"> - {{ toBnNumber(abs($dueAmount), 2) }}</td>
+                                </tr>
                             @else
                                 <tr><th colspan="5" class="summary-label">বর্তমান চালানের বাকি:</th><td class="text-right paid">{{ toBnNumber(0, 2) }}</td></tr>
                             @endif

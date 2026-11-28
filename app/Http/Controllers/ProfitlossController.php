@@ -306,7 +306,113 @@ class ProfitlossController extends Controller
 
         /*
         |--------------------------------------------------------------------------
-        | 4. DAILY EXPENSES
+        | 4. NEW PRODUCT REPLACEMENTS
+        |--------------------------------------------------------------------------
+        | Report layout follows the requested columns:
+        | old sale qty/rate/value, new qty/rate/value, fee, price difference,
+        | and final amount received (fee + price difference).
+        |
+        | The existing schema has one qty column for the replacement (new qty).
+        | Old qty/value are read from the original sale_details line.
+        */
+        $replacementRows = DB::table('product_replacements as pr')
+            ->join('sales as s', 's.id', '=', 'pr.sale_id')
+            ->join('products as oldp', 'oldp.id', '=', 'pr.old_product_id')
+            ->join('products as newp', 'newp.id', '=', 'pr.new_product_id')
+            ->where('pr.is_active', 1)
+            ->whereBetween('pr.replaceMent_date', [
+                $startDate->toDateString(),
+                $endDate->toDateString()
+            ])
+            ->select(
+                'pr.*',
+                's.sale_date',
+                'oldp.product_name as old_product_name',
+                'newp.product_name as new_product_name'
+            )
+            ->orderBy('pr.replaceMent_date')
+            ->orderBy('pr.id')
+            ->get()
+            ->map(function ($replacement) {
+                $saleDetails = DB::table('sale_details')
+                    ->where('sale_id', $replacement->sale_id)
+                    ->where('product_id', $replacement->old_product_id)
+                    ->get();
+
+                $oldQty = (float) $saleDetails->sum('qty');
+                $oldGross = (float) $saleDetails->sum(function ($line) {
+                    $lineTotal = (float) ($line->total ?? 0);
+                    return $lineTotal > 0 ? $lineTotal : ((float) $line->qty * (float) $line->price);
+                });
+                $oldUnitPrice = $oldQty > 0 ? $oldGross / $oldQty : 0;
+
+                $saleHeader = DB::table('sales')
+                    ->where('id', $replacement->sale_id)
+                    ->select('subtotal', 'discount_amount')
+                    ->first();
+                $invoiceSubtotal = (float) ($saleHeader->subtotal ?? 0);
+                $invoiceDiscount = (float) ($saleHeader->discount_amount ?? 0);
+                $lineDiscount = $invoiceSubtotal > 0
+                    ? $invoiceDiscount * ($oldGross / $invoiceSubtotal)
+                    : 0;
+                $originalSaleValue = max(0, $oldGross - $lineDiscount);
+
+                $oldUnitCost = $this->latestPurchaseUnitCost(
+                    (int) $replacement->old_product_id,
+                    $replacement->sale_date
+                );
+                $newUnitCost = $this->latestPurchaseUnitCost(
+                    (int) $replacement->new_product_id,
+                    $replacement->replaceMent_date
+                );
+
+                // Old item quantity comes from the original sale line;
+                // pr.qty is the quantity of the new replacement item.
+                $newQty = (float) $replacement->qty;
+                $newUnitPrice = (float) ($replacement->price ?? 0);
+                $newTotalValue = (float) ($replacement->total ?? ($newQty * $newUnitPrice));
+                $fee = (float) ($replacement->replaceMent_fee ?? 0);
+                $priceDifference = $newTotalValue - $oldGross;
+                $receivedValue = $fee + $priceDifference;
+
+                $oldCostReturn = $oldQty * $oldUnitCost;
+                $newProductCost = $newQty * $newUnitCost;
+
+                return (object) [
+                    'id' => $replacement->id,
+                    'replaceMent_date' => $replacement->replaceMent_date,
+                    'sale_id' => $replacement->sale_id,
+                    'old_product_name' => $replacement->old_product_name,
+                    'old_qty' => $oldQty,
+                    'old_unit_price' => $oldUnitPrice,
+                    'old_total_value' => $oldGross,
+                    'new_product_name' => $replacement->new_product_name,
+                    'new_qty' => $newQty,
+                    'new_unit_price' => $newUnitPrice,
+                    'new_total_value' => $newTotalValue,
+                    'unit' => $replacement->unit,
+                    'replaceMent_fee' => $fee,
+                    'price_difference' => $priceDifference,
+                    'received_value' => $receivedValue,
+                    'old_sale_value_reversed' => $originalSaleValue,
+                    'old_cost_return' => $oldCostReturn,
+                    'new_product_cost' => $newProductCost,
+                    'profit_adjustment' => $receivedValue - $originalSaleValue + $oldCostReturn - $newProductCost,
+                ];
+            });
+
+        $replacementCount = $replacementRows->count();
+        $replacementFeeTotal = (float) $replacementRows->sum('replaceMent_fee');
+        $replacementPriceDifferenceTotal = (float) $replacementRows->sum('price_difference');
+        $replacementReceivedTotal = (float) $replacementRows->sum('received_value');
+        $replacementSaleReversal = (float) $replacementRows->sum('old_sale_value_reversed');
+        $replacementOldCostReturn = (float) $replacementRows->sum('old_cost_return');
+        $replacementNewProductCost = (float) $replacementRows->sum('new_product_cost');
+        $replacementProfitAdjustment = (float) $replacementRows->sum('profit_adjustment');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 5. DAILY EXPENSES
         |--------------------------------------------------------------------------
         */
         $expenses = (float) DB::table('expenses')
@@ -339,14 +445,16 @@ class ProfitlossController extends Controller
 
         $exchangeIncome = $exchangeGivenValue + $exchangeFee + $weightAdjustment;
 
-        $totalSale = $newProductSale + $normalOldProductSale + $exchangeIncome;
+        $totalSale = $newProductSale + $normalOldProductSale + $exchangeIncome
+            + $replacementReceivedTotal - $replacementSaleReversal;
 
         $totalSaleWithoutDiscount =
             (float) $newProducts->sum('total_sale_without_discount')
             + (float) $oldProducts->sum('total_sale_without_discount')
             + $exchangeGivenValue
             + $exchangeFee
-            + $weightAdjustment;
+            + $weightAdjustment
+            + $replacementReceivedTotal - $replacementSaleReversal;
 
         $totalDiscount = (float) $newProducts->sum('sale_discount');
 
@@ -354,7 +462,8 @@ class ProfitlossController extends Controller
         $normalOldProductCost = (float) $oldProducts->sum('total_cost');
         $exchangeProductCost = (float) $exchangeProducts->sum('total_cost');
 
-        $totalCost = $newProductCost + $normalOldProductCost + $exchangeProductCost;
+        $totalCost = $newProductCost + $normalOldProductCost + $exchangeProductCost
+            - $replacementOldCostReturn + $replacementNewProductCost;
 
         $grossProfit = $totalSale - $totalCost;
         $grossProfitWithoutDiscount = $totalSaleWithoutDiscount - $totalCost;
@@ -378,6 +487,15 @@ class ProfitlossController extends Controller
             'newProductSale',
             'normalOldProductSale',
             'exchangeProductCost',
+            'replacementRows',
+            'replacementCount',
+            'replacementFeeTotal',
+            'replacementPriceDifferenceTotal',
+            'replacementReceivedTotal',
+            'replacementSaleReversal',
+            'replacementOldCostReturn',
+            'replacementNewProductCost',
+            'replacementProfitAdjustment',
             'expenses',
             'transport',
             'totalSale',

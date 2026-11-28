@@ -28,6 +28,14 @@
                                 <datalist id="bankList"></datalist>
                             </div>
                             <div class="form-group col-md-6">
+                                <label for="BranchName">Branch Name</label>
+                                <input type="text" name="BranchName" class="form-control" value="{{$suppliers->BranchName}}">
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label for="AccountName">Account Name</label>
+                                <input type="text" name="AccountName" class="form-control" value="{{$suppliers->AccountName}}">
+                            </div>
+                            <div class="form-group col-md-6">
                                 <label for="AccountNumber">Account Number</label>
                                 <input type="text" name="AccountNumber" class="form-control" value="{{$suppliers->AccountNumber}}" pattern="[0-9]{15}">
                             </div>

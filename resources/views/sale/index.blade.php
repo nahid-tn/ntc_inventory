@@ -151,18 +151,18 @@
                             <i class="fas fa-plus"></i> বিক্রয়
                         </a>
                     </div>
- <div class="stat-item">
-    <a href="{{ route('sale.transactionHistory', array_filter([
-        'search' => request('customer'),
-        'customer_id' => request('customer_id'),
-    ])) }}"
-       class="btn btn-primary">
+                    <div class="stat-item">
+                        <a href="{{ route('sale.transactionHistory', array_filter([
+                            'search' => request('customer'),
+                            'customer_id' => request('customer_id'),
+                        ])) }}"
+                        class="btn btn-primary">
 
-        <i class="fas fa-file-invoice-dollar"></i>
-        কাস্টমার লেনদেন হিসাব
+                            <i class="fas fa-file-invoice-dollar"></i>
+                            কাস্টমার লেনদেন হিসাব
 
-    </a>
-</div>
+                        </a>
+                    </div>
                     
                     <div class="stat-item">
                         <span class="label">
@@ -201,16 +201,6 @@
                             {{ $bn($todaySaleItems ?? 0, 0) }}
                         </span>
                     </div>
-                    
-                    {{-- <div class="stat-item">
-                        <span class="label">
-                            <i class="fas fa-calendar-alt" style="color: #ffc107;"></i> মাস:</span>
-                        <span class="badge badge-warning">
-                            {{ $bn($monthlySalesCount ?? 0, 0) }} 
-                            ({{ $bn($monthlySalesAmount ?? 0, 2) }})
-                        </span>
-                    </div> --}}
-                    
                     <div class="stat-item">
                         <span class="label">
                             <i class="fas fa-money-bill-wave" style="color: #dc3545;"></i> 
@@ -284,10 +274,14 @@
                         <tbody>
                             @forelse($sales as $key => $sale)
                                 @php
-                                    $paidFromSale = $sale->paid_amount ?? 0;
-                                    $paidFromReceived = $sale->receivedPayments?->sum('amount') ?? 0;
+                                    $paidFromSale = (float) ($sale->paid_amount ?? 0);
+                                    $paidFromReceived = (float) ($sale->receivedPayments?->sum('amount') ?? 0);
+
                                     $totalPaid = $paidFromSale + $paidFromReceived;
-                                    $due = max(0, $sale->total_amount - $totalPaid);
+
+                                    // ঋণাত্মক হলে অতিরিক্ত পেমেন্ট, ধনাত্মক হলে বাকি
+                                    $due = (float) $sale->total_amount - $totalPaid;
+
                                     $rowClass = $due > 150 ? 'table-danger' : '';
                                 @endphp
 
@@ -375,21 +369,46 @@
                                     <td class="text-right">
                                         {{ $bn($totalPaid, 2) }}
                                     </td>
+                                   <td class="text-right">
 
-                                    <td class="text-right">
-                                        <strong style="color: {{ $due > 0 ? '#dc3545' : '#28a745' }}">
-                                            {{ $bn($due, 2) }}
-                                        </strong>
-                                        
-                                        @if(isset($customerDueTotals[$sale->customer_id]))
-                                            <div style="font-size: 11px; border-top: 1px dashed #ccc; margin-top: 5px; padding-top: 3px;">
-                                                <strong>মোট বাকি:</strong> 
-                                                <span style="color: {{ $customerDueTotals[$sale->customer_id] > 0 ? '#dc3545' : '#28a745' }}">
-                                                    {{ $bn($customerDueTotals[$sale->customer_id], 2) }}
-                                                </span>
-                                            </div>
-                                        @endif
-                                    </td>
+    @if($due > 0.009)
+        {{-- বাকি টাকা --}}
+        <strong style="color: #dc3545;">
+            {{ $bn($due, 2) }}
+        </strong>
+
+    @elseif($due < -0.009)
+        {{-- অতিরিক্ত পেমেন্ট --}}
+        <strong style="color: #dc3545;">
+            -{{ $bn(abs($due), 2) }}
+        </strong>
+
+    @else
+        {{-- সম্পূর্ণ পরিশোধ --}}
+        <strong style="color: #28a745;">
+            {{ $bn(0, 2) }}
+        </strong>
+    @endif
+
+    {{-- কাস্টমারের সর্বমোট বাকি --}}
+    @if(isset($customerDueTotals[$sale->customer_id]))
+        <div style="font-size: 11px; border-top: 1px dashed #ccc; margin-top: 5px; padding-top: 3px;">
+
+            <strong>মোট বাকি:</strong>
+
+            <span style="color: {{ $customerDueTotals[$sale->customer_id] > 0 ? '#dc3545' : ($customerDueTotals[$sale->customer_id] < 0 ? '#dc3545' : '#28a745') }}">
+
+                @if($customerDueTotals[$sale->customer_id] < -0.009)
+                    -{{ $bn(abs($customerDueTotals[$sale->customer_id]), 2) }}
+                @else
+                    {{ $bn($customerDueTotals[$sale->customer_id], 2) }}
+                @endif
+
+            </span>
+        </div>
+    @endif
+
+</td>
 
                                     <td>
                                         <div class="btn-group btn-group-sm" role="group">
@@ -409,12 +428,6 @@
                                             <a href="{{ route('sale.transactionHistory', $sale->customer_id) }}" class="btn btn-warning btn-sm" title="সম্পাদনা">
                                                 <i class="fas fa-edit"></i>
                                             </a>
-{{--                                             
-                                            <a href="{{ route('sale.transactionHistory', class="btn btn-primary"><i class="fas fa-file-invoice-dollar"></i>
-                                            </a> --}}
-
-
-
 
                                             <a href="{{ route('sale.delete', $sale->id) }}" class="btn btn-danger btn-sm" title="মুছুন" onclick="return confirm('আপনি কি নিশ্চিত এই বিক্রয়টি মুছে ফেলতে চান?')">
                                                 <i class="fas fa-trash"></i>

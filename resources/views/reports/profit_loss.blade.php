@@ -98,6 +98,48 @@
                     </tbody>
                 </table>
 
+
+<h3 class="font-bold mb-2">নতুন পণ্যের Replacement হিসাব</h3>
+<p style="margin:4px 0 8px;color:#555;">প্রাপ্ত মূল্য = Replacement Fee + মূল্য পার্থক্য। মূল্য পার্থক্য = নতুন পণ্যের মোট মূল্য − পুরাতন পণ্যের মোট মূল্য।</p>
+<table>
+    <thead>
+        <tr>
+            <th>তারিখ</th><th>পুরাতন পণ্য</th><th>পরিমাণ</th><th>দর</th><th>মোট মূল্য</th>
+            <th>নতুন পণ্য</th><th>পরিমাণ</th><th>দর</th><th>মোট মূল্য</th>
+            <th>Replacement Fee</th><th>মূল্য পার্থক্য</th><th>প্রাপ্ত মূল্য</th>
+        </tr>
+    </thead>
+    <tbody>
+    @forelse($replacementRows as $replacement)
+        <tr>
+            <td>{{ \Carbon\Carbon::parse($replacement->replaceMent_date)->format('d-m-Y') }}</td>
+            <td>{{ $replacement->old_product_name }}</td>
+            <td>{{ number_format($replacement->old_qty,2) }} {{ $replacement->unit }}</td>
+            <td>{{ number_format($replacement->old_unit_price,2) }}</td>
+            <td>{{ number_format($replacement->old_total_value,2) }}</td>
+            <td>{{ $replacement->new_product_name }}</td>
+            <td>{{ number_format($replacement->new_qty,2) }} {{ $replacement->unit }}</td>
+            <td>{{ number_format($replacement->new_unit_price,2) }}</td>
+            <td>{{ number_format($replacement->new_total_value,2) }}</td>
+            <td>{{ number_format($replacement->replaceMent_fee,2) }}</td>
+            <td style="color:{{ $replacement->price_difference >= 0 ? 'green' : 'red' }}">{{ number_format($replacement->price_difference,2) }}</td>
+            <td style="color:{{ $replacement->received_value >= 0 ? 'green' : 'red' }}">{{ number_format($replacement->received_value,2) }}</td>
+        </tr>
+    @empty
+        <tr><td colspan="12">এই সময়ে কোনো Replacement নেই</td></tr>
+    @endforelse
+    <tr class="total-row">
+        <td colspan="4">মোট Replacement ({{ $replacementCount }}টি)</td>
+        <td>{{ number_format($replacementRows->sum('old_total_value'),2) }}</td>
+        <td></td><td>{{ number_format($replacementRows->sum('new_qty'),2) }}</td><td></td>
+        <td>{{ number_format($replacementRows->sum('new_total_value'),2) }}</td>
+        <td>{{ number_format($replacementFeeTotal,2) }}</td>
+        <td>{{ number_format($replacementPriceDifferenceTotal,2) }}</td>
+        <td>{{ number_format($replacementReceivedTotal,2) }}</td>
+    </tr>
+    </tbody>
+</table>
+
                 <h3 class="font-bold mb-2">পুরাতন পণ্য</h3>
                 <table>
                     <thead><tr><th>পণ্য</th><th>পরিমাণ</th><th>ক্রয় মূল্য</th><th>মোট ক্রয়</th><th>বিক্রয় মূল্য</th><th>মোট বিক্রয়</th><th>লাভ/ক্ষতি</th></tr></thead>
@@ -179,6 +221,15 @@
                     <tr class="total-row"><th>এক্সচেঞ্জ থেকে মোট আয়</th><th>{{ number_format($exchangeIncome,2) }}</th></tr>
                     <tr><td>এক্সচেঞ্জে দেওয়া পণ্যের ক্রয়মূল্য</td><td>{{ number_format($exchangeProductCost,2) }}</td></tr>
                     <tr class="total-row"><th>এক্সচেঞ্জ পণ্যের লাভ/ক্ষতি</th><th>{{ number_format($exchangeIncome-$exchangeProductCost,2) }}</th></tr>
+                </table>
+
+                <h3 class="font-bold mb-2">Replacement সমন্বয়ের সারসংক্ষেপ</h3>
+                <table>
+                    <tr><td>পুরাতন বিক্রয়ের আয় বাতিল</td><td>-{{ number_format($replacementSaleReversal,2) }}</td></tr>
+                    <tr><td>Replacement থেকে প্রাপ্ত মূল্য (Fee + পার্থক্য)</td><td>+{{ number_format($replacementReceivedTotal,2) }}</td></tr>
+                    <tr><td>পুরাতন পণ্যের COGS ফেরত</td><td>+{{ number_format($replacementOldCostReturn,2) }}</td></tr>
+                    <tr><td>নতুন পণ্যের COGS</td><td>-{{ number_format($replacementNewProductCost,2) }}</td></tr>
+                    <tr class="total-row"><th>Replacement-এর কারণে লাভের মোট পরিবর্তন</th><th>{{ number_format($replacementProfitAdjustment,2) }}</th></tr>
                 </table>
 
                 <table>

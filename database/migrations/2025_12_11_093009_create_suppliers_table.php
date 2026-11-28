@@ -15,6 +15,8 @@ return new class extends Migration
             $table->id();
             $table->string('supplier_name');
             $table->string('BankName')->nullable();
+            $table->string('BranchName')->nullable();
+            $table->string('AccountName')->nullable();
             $table->string('AccountNumber')->nullable()->unique();
             $table->string('mobile');
             $table->string('address');

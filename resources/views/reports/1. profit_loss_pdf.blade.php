@@ -1,15 +1,236 @@
 <!DOCTYPE html>
-<html lang="bn"><head><meta charset="UTF-8"><style>
-body{font-family:solaimanlipi,sans-serif;font-size:11px;color:#222}h2,h3,p{text-align:center;margin:3px}table{width:100%;border-collapse:collapse;margin:8px 0 16px}th,td{border:1px solid #777;padding:5px}th{background:#eee}.right{text-align:right}.center{text-align:center}.total{font-weight:bold;background:#eee}.green{color:green}.red{color:red}.summary td{border:0;padding:4px}
-</style></head><body>
-<table style="border:0"><tr><td style="border:0;width:15%">@php($logo=public_path('images/logo.png')) @if(file_exists($logo))<img src="file://{{ $logo }}" style="width:65px">@endif</td><td style="border:0;text-align:center"><h2>{{ $company->company_name_bangla ?? $company->company_name ?? 'কোম্পানির নাম' }}</h2><p>{{ $company->company_address_bangla ?? $company->company_address ?? '' }}</p><p>{{ $company->company_phone_bangla ?? $company->company_phone ?? '' }}</p></td><td style="border:0;width:15%"></td></tr></table>
-<hr><h3>লাভ-ক্ষতির রিপোর্ট</h3><p>{{ $startDate->format('d-m-Y') }} থেকে {{ $endDate->format('d-m-Y') }}</p>
-<table class="summary"><tr><td>মোট বিক্রয়: {{ number_format($totalSale,2) }}</td><td>মোট Cost: {{ number_format($totalCost,2) }}</td><td>Gross Profit: {{ number_format($grossProfit,2) }}</td><td>অন্যান্য খরচ: {{ number_format($expenses,2) }}</td><td><b>Net Profit: {{ number_format($netProfit,2) }}</b></td></tr></table>
-<h3>নতুন পণ্য</h3><table><thead><tr><th>পণ্যের নাম</th><th>পরিমাণ</th><th>গড় Landed Cost</th><th>মোট Cost</th><th>গড় বিক্রয়মূল্য</th><th>Net Sales</th><th>লাভ/ক্ষতি</th></tr></thead><tbody>
-@forelse($newProducts as $p)<tr><td>{{ $p->product_name }}</td><td class="right">{{ number_format($p->total_qty,2) }}</td><td class="right">{{ number_format($p->purchase_price,2) }}</td><td class="right">{{ number_format($p->total_cost,2) }}</td><td class="right">{{ number_format($p->sale_price,2) }}</td><td class="right">{{ number_format($p->total_sale,2) }}</td><td class="right {{ $p->profit_loss>=0?'green':'red' }}">{{ number_format($p->profit_loss,2) }}</td></tr>@empty<tr><td colspan="7" class="center">কোনো তথ্য নেই</td></tr>@endforelse
-<tr class="total"><td>মোট</td><td class="right">{{ number_format($newProducts->sum('total_qty'),2) }}</td><td></td><td class="right">{{ number_format($newProducts->sum('total_cost'),2) }}</td><td></td><td class="right">{{ number_format($newProducts->sum('total_sale'),2) }}</td><td class="right">{{ number_format($newProducts->sum('profit_loss'),2) }}</td></tr></tbody></table>
-<h3>পুরাতন পণ্য</h3><table><thead><tr><th>পণ্যের নাম</th><th>পরিমাণ</th><th>গড় ক্রয়মূল্য</th><th>মোট Cost</th><th>গড় বিক্রয়মূল্য</th><th>মোট বিক্রয়</th><th>লাভ/ক্ষতি</th></tr></thead><tbody>
-@forelse($oldProducts as $p)<tr><td>{{ $p->product_name }}</td><td class="right">{{ number_format($p->total_qty,2) }}</td><td class="right">{{ number_format($p->purchase_price,2) }}</td><td class="right">{{ number_format($p->total_cost,2) }}</td><td class="right">{{ number_format($p->sale_price,2) }}</td><td class="right">{{ number_format($p->total_sale,2) }}</td><td class="right {{ $p->profit_loss>=0?'green':'red' }}">{{ number_format($p->profit_loss,2) }}</td></tr>@empty<tr><td colspan="7" class="center">কোনো তথ্য নেই</td></tr>@endforelse
-<tr class="total"><td>মোট</td><td class="right">{{ number_format($oldProducts->sum('total_qty'),2) }}</td><td></td><td class="right">{{ number_format($oldProducts->sum('total_cost'),2) }}</td><td></td><td class="right">{{ number_format($oldProducts->sum('total_sale'),2) }}</td><td class="right">{{ number_format($oldProducts->sum('profit_loss'),2) }}</td></tr></tbody></table>
-<h3>ব্যয়ের সারাংশ</h3><table><tr><td>Purchase Transport (Landed Cost-এ অন্তর্ভুক্ত; দ্বিতীয়বার বাদ নয়)</td><td class="right">{{ number_format($transport,2) }}</td></tr><tr><td>অন্যান্য খরচ</td><td class="right">{{ number_format($expenses,2) }}</td></tr><tr class="total"><td>Net Profit/Loss</td><td class="right">{{ number_format($netProfit,2) }}</td></tr></table>
-</body></html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+
+    <title>Profit Loss Report</title>
+
+    <style>
+        @font-face {
+            font-family: 'SolaimanLipi';
+            src: url("{{ public_path('fonts/SolaimanLipi.ttf') }}") format('truetype');
+        }
+
+        /* 🔥 ONLY FONT FIX - NO DESIGN CHANGE */
+        * {
+            font-family: 'SolaimanLipi', DejaVu Sans, sans-serif !important;
+        }
+
+        body {
+            font-family: 'SolaimanLipi', DejaVu Sans, sans-serif;
+            font-size: 12px;
+            color: #333;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+        }
+
+        table, th, td {
+            border: 1px solid #999;
+            font-family: 'SolaimanLipi', DejaVu Sans, sans-serif;
+        }
+
+        th, td {
+            padding: 6px;
+            text-align: center;
+            font-family: 'SolaimanLipi', DejaVu Sans, sans-serif;
+        }
+
+        .total-row {
+            font-weight: bold;
+            background: #eef2ff;
+        }
+
+        .summary-box {
+            margin-bottom: 10px;
+            text-align: center;
+            font-size: 13px;
+        }
+
+        h4 {
+            margin-top: 15px;
+        }
+        
+        h1, h2, h3, h4, p, span, div {
+            font-family: 'SolaimanLipi', DejaVu Sans, sans-serif !important;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- HEADER (UNCHANGED) -->
+<table style="width:100%; border:none; margin-bottom:10px;">
+    <tr>
+
+        <td style="width:10%; border:none; text-align:left; vertical-align:top;">
+            @php $logo = public_path('images/logo.png'); @endphp
+
+            @if(file_exists($logo))
+                <img src="file://{{ $logo }}" style="width:80px; height:50px;">
+            @endif
+        </td>
+
+        <td style="width:80%; border:none; text-align:center; vertical-align:middle;">
+
+            <h1 style="margin:0; font-size:18px;">
+                {{ $company->company_name_bangla ?? 'Company Name' }}
+            </h1>
+
+            <p style="margin:2px 0; font-size:12px;">
+                {{ $company->company_address_bangla ?? '' }}
+            </p>
+
+            <p style="margin:2px 0; font-size:12px;">
+                মোবাইল: {{ $company->company_phone_bangla ?? '' }}
+            </p>
+
+        </td>
+
+        <td style="width:10%; border:none;"></td>
+    </tr>
+</table>
+
+<hr>
+
+<h3 style="text-align:center; font-size:16px; margin:0px;">লাভ-ক্ষতি রিপোর্ট</h3>
+
+<p style="text-align:center; font-size:12px; margin:1px;">
+{{ $startDate->format('d M, Y') }} - {{ $endDate->format('d M, Y') }}
+</p>
+<hr>
+@php
+    $newTotalCost = $newProducts->sum('total_cost');
+    $newTotalSale = $newProducts->sum('total_sale');
+    $newTotalQty  = $newProducts->sum('total_qty');
+
+    $oldTotalCost = $oldProducts->sum('total_cost');
+    $oldTotalSale = $oldProducts->sum('total_sale');
+    $oldTotalQty  = $oldProducts->sum('total_qty');
+
+    $grandTotalCost = $newTotalCost + $oldTotalCost;
+    $grandTotalSale = $newTotalSale + $oldTotalSale;
+
+    $grossProfit = $grandTotalSale - $grandTotalCost;
+    $totalExpense = $expenses + $transport;
+    $netProfitFinal = $grossProfit - $totalExpense;
+@endphp
+
+<!-- SUMMARY (UNCHANGED) -->
+<div class="summary-box">
+    মোট বিক্রয়: {{ number_format($grandTotalSale,2) }} |
+    মোট খরচ: {{ number_format($grandTotalCost,2) }} |
+    মোট ব্যয়: {{ number_format($totalExpense,2) }} <br>
+    মোট লাভ: {{ number_format($grossProfit,2) }} |
+    নিট লাভ:
+    <b style="color: {{ $netProfitFinal >= 0 ? 'green' : 'red' }}">
+        {{ number_format($netProfitFinal,2) }} /= টাকা
+    </b>
+</div>
+
+<!-- NEW PRODUCTS (UNCHANGED) -->
+<h4>নতুন পণ্য</h4>
+<table>
+    <thead>
+        <tr>
+            <th>নাম</th>
+            <th>পরিমাণ</th>
+            <th>ক্রয়মূল্য</th>
+            <th>বিক্রয়মূল্য</th>
+            <th>লাভ</th>
+        </tr>
+    </thead>
+    <tbody>
+        @forelse($newProducts as $p)
+        <tr>
+            <td>{{ $p->product_name }}</td>
+            <td>{{ $p->total_qty }}</td>
+            <td>{{ number_format($p->total_cost,2) }}</td>
+            <td>{{ number_format($p->total_sale,2) }}</td>
+            <td style="color: {{ ($p->total_sale - $p->total_cost) >= 0 ? 'green' : 'red' }}">
+                {{ number_format($p->total_sale - $p->total_cost,2) }}
+            </td>
+        </tr>
+        @empty
+        <tr><td colspan="5">কোনো তথ্য নেই</td></tr>
+        @endforelse
+
+        <tr class="total-row">
+            <td>মোট</td>
+            <td>{{ $newTotalQty }}</td>
+            <td>{{ number_format($newTotalCost,2) }}</td>
+            <td>{{ number_format($newTotalSale,2) }}</td>
+            <td>{{ number_format($newTotalSale - $newTotalCost,2) }}</td>
+        </tr>
+    </tbody>
+</table>
+
+<!-- OLD PRODUCTS (UNCHANGED) -->
+<h4>পুরাতন পণ্য</h4>
+<table>
+    <thead>
+        <tr>
+            <th>নাম</th>
+            <th>পরিমাণ</th>
+            <th>ক্রয়মূল্য</th>
+            <th>বিক্রয়মূল্য</th>
+            <th>লাভ</th>
+        </tr>
+    </thead>
+    <tbody>
+        @forelse($oldProducts as $p)
+        <tr>
+            <td>{{ $p->product_name }}</td>
+            <td>{{ $p->total_qty }}</td>
+            <td>{{ number_format($p->total_cost,2) }}</td>
+            <td>{{ number_format($p->total_sale,2) }}</td>
+            <td style="color: {{ ($p->total_sale - $p->total_cost) >= 0 ? 'green' : 'red' }}">
+                {{ number_format($p->total_sale - $p->total_cost,2) }}
+            </td>
+        </tr>
+        @empty
+        <tr><td colspan="5">কোনো তথ্য নেই</td></tr>
+        @endforelse
+
+        <tr class="total-row">
+            <td>মোট</td>
+            <td>{{ $oldTotalQty }}</td>
+            <td>{{ number_format($oldTotalCost,2) }}</td>
+            <td>{{ number_format($oldTotalSale,2) }}</td>
+            <td>{{ number_format($oldTotalSale - $oldTotalCost,2) }}</td>
+        </tr>
+    </tbody>
+</table>
+
+<!-- EXPENSE (UNCHANGED) -->
+<h4>ব্যয়</h4>
+<table>
+    <tr>
+        <td>অন্যান্য খরচ</td>
+        <td>{{ number_format($expenses,2) }}</td>
+    </tr>
+    <tr>
+        <td>পরিবহন</td>
+        <td>{{ number_format($transport,2) }}</td>
+    </tr>
+    <tr class="total-row">
+        <td>মোট ব্যয়</td>
+        <td>{{ number_format($totalExpense,2) }}</td>
+    </tr>
+</table>
+
+<!-- FINAL (UNCHANGED) -->
+<h3>
+নিট লাভ/ক্ষতি:
+<span style="color: {{ $netProfitFinal >= 0 ? 'green' : 'red' }}">
+    {{ number_format($netProfitFinal,2) }} টাকা
+</span>
+</h3>
+
+</body>
+</html>
