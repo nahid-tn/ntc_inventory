@@ -1,179 +1,28 @@
 <x-app-layout>
-    <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-            {{ __('Sales Report') }}
-        </h2>
-        <style>
-
-        .report-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-family: Arial;
-        }
-
-        .report-table th,
-        .report-table td {
-            border: 1px solid #ddd;
-            padding: 8px;
-        }
-
-        .report-table th {
-            background: #f4f4f4;
-        }
-
-        </style>
-    </x-slot>
-
-    <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            @if($errors->any())
-                <div class="alert alert-danger">
-                    <ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
-                </div>
-            @endif
-
-            <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg p-4">
-                
-<h2>Sales Report</h2>
-
-<form method="GET" action="{{ route('sales.report.filter') }}">
-
-    <select name="type">
-        <option value="daily">Daily</option>
-        <option value="monthly">Monthly</option>
-        <option value="yearly">Yearly</option>
-    </select>
-
-    <input type="date" name="date">
-    <input type="month" name="month">
-    <input type="number" name="year" placeholder="Year">
-<button type="submit">Search</button>
-
-</form>
-
-
-<hr>
-
-<h3>New Product Sales</h3>
-<table class="report-table">
-<tr>
-
-<th>Invoice</th>
-<th>Date</th>
-<th>Customer</th>
-<th>Total</th>
-<th>Paid</th>
-<th>Due</th>
-
-</tr>
-
-@php
-$totalNew=0;
-$paidNew=0;
-$dueNew=0;
-@endphp
-
-@foreach($newSales as $sale)
-
-@php
-$totalNew += $sale->total_amount;
-$paidNew += $sale->total_paid;
-$dueNew += $sale->due_amount;
-@endphp
-
-<tr>
-
-<td>{{ $sale->invoice_no }}</td>
-<td>{{ \Carbon\Carbon::parse($sale->sale_date)->format('d-m-Y') }}</td>
-<td>{{ $sale->customer->customer_name ?? '' }}</td>
-<td>{{ $sale->total_amount }}</td>
-<td>{{ $sale->total_paid }}</td>
-<td>{{ number_format($sale->due_amount, 2) }}</td>
-
-</tr>
-
-@endforeach
-
-<tr>
-
-<th colspan="3">Total</th>
-<th>{{ $totalNew }}</th>
-<th>{{ $paidNew }}</th>
-<th>{{ $dueNew }}</th>
-
-</tr>
-
-</table>
-
-
-<br><br>
-
-
-@php
-$totalOld = 0;
-@endphp
-
-@if($oldSales->isNotEmpty())
-
-<h3>Old Product Sales</h3>
-
-<table class="report-table">
-
-<tr>
-<th>Invoice</th>
-<th>Date</th>
-<th>Customer</th>
-<th>Total</th>
-<th>Paid</th>
-<th>Due</th>
-</tr>
-
-@php
-$paidOld=0;
-$dueOld=0;
-@endphp
-
-@foreach($oldSales as $sale)
-
-@php
-$totalOld += $sale->total_amount;
-$paidOld += $sale->paid_amount;
-$dueOld += $sale->due_amount;
-@endphp
-
-<tr>
-<td>{{ $sale->invoice_no }}</td>
-<td>{{ \Carbon\Carbon::parse($sale->sale_date)->format('d-m-Y') }}</td>
-<td>{{ $sale->customer->customer_name ?? '' }}</td>
-<td>{{ $sale->total_amount }}</td>
-<td>{{ $sale->paid_amount }}</td>
-<td>{{ number_format($sale->due_amount, 2) }}</td>
-</tr>
-
-@endforeach
-
-<tr>
-<th colspan="3">Total</th>
-<th>{{ $totalOld }}</th>
-<th>{{ $paidOld }}</th>
-<th>{{ $dueOld }}</th>
-</tr>
-
-</table>
-
+<x-slot name="header"><h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200">Sales Report</h2></x-slot>
+<div class="py-8"><div class="max-w-7xl mx-auto sm:px-6 lg:px-8"><div class="bg-white dark:bg-gray-800 p-5 shadow sm:rounded-lg">
+<form method="GET" action="{{ route('sales.report.filter') }}" class="row g-2 mb-4">
+<div class="col-md-2"><select name="type" id="report_type" class="form-control"><option value="daily" @selected(($type??'daily')==='daily')>Daily</option><option value="monthly" @selected(($type??'')==='monthly')>Monthly</option><option value="yearly" @selected(($type??'')==='yearly')>Yearly</option></select></div>
+<div class="col-md-3"><input type="date" name="date" class="form-control" value="{{ request('date', isset($date) ? \Carbon\Carbon::parse($date)->format('Y-m-d') : '') }}"></div>
+<div class="col-md-3"><input type="month" name="month" class="form-control" value="{{ request('month', now()->format('Y-m')) }}"></div>
+<div class="col-md-2"><input type="number" name="year" class="form-control" value="{{ request('year', now()->year) }}" placeholder="Year"></div>
+<div class="col-md-2"><button class="btn btn-primary w-100">Search</button></div></form>
+@php $totalNew=0; $paidNew=0; $dueNew=0; $adjustmentGrand=0; @endphp
+<h3 class="font-bold text-lg mb-2">New Product Sales & Linked Replacements</h3>
+<div class="overflow-x-auto"><table class="table table-bordered w-full text-sm"><thead><tr class="bg-gray-100"><th>Invoice / Date</th><th>Customer</th><th>Original Sales Amount</th><th>Paid</th><th>Due</th><th>Replacement Details</th></tr></thead><tbody>
+@forelse($newSales as $sale)
+@php $totalNew += (float)$sale->total_amount; $paidNew += (float)$sale->paid_amount; $dueNew += (float)$sale->due_amount; $invoiceAdj=(float)$sale->productReplacements->sum('adjustment_total'); $adjustmentGrand += $invoiceAdj; @endphp
+<tr><td>{{ $sale->invoice_no }}<br>{{ \Carbon\Carbon::parse($sale->sale_date)->format('d-m-Y') }}</td><td>{{ $sale->customer->customer_name ?? '' }}</td><td class="text-right">{{ number_format($sale->total_amount,2) }}</td><td class="text-right">{{ number_format($sale->paid_amount,2) }}</td><td class="text-right">{{ number_format($sale->due_amount,2) }}</td><td>
+@if($sale->productReplacements->isEmpty())<span class="text-gray-500">No replacement</span>@else
+<table class="table table-sm table-bordered w-full"><thead><tr><th>Date</th><th>Previous Product</th><th>New Product</th><th>Qty</th><th>Old Total</th><th>New Total</th><th>Price Difference</th><th>Service Fee</th><th>Linked Adjustment</th><th>Received</th><th>Due</th><th>Credit</th></tr></thead><tbody>
+@foreach($sale->productReplacements as $r)<tr><td>{{ optional($r->replaceMent_date)->format('d-m-Y') }}</td><td>{{ $r->oldProduct->product_name ?? 'Deleted product' }}</td><td>{{ $r->newProduct->product_name ?? 'Deleted product' }}</td><td>{{ number_format($r->qty,2) }} {{ $r->unit }}</td><td class="text-right">{{ number_format($r->old_total,2) }}</td><td class="text-right">{{ number_format($r->total,2) }}</td><td class="text-right">{{ number_format($r->price_difference,2) }}</td><td class="text-right">{{ number_format($r->replaceMent_fee,2) }}</td><td class="text-right font-semibold">{{ number_format($r->adjustment_total,2) }}</td><td class="text-right">{{ number_format($r->received_amount,2) }}</td><td class="text-right">{{ number_format($r->due_amount,2) }}</td><td class="text-right">{{ number_format($r->customer_credit,2) }}</td></tr>@endforeach
+</tbody></table><div class="text-right font-semibold">Invoice Linked Adjustment: {{ number_format($invoiceAdj,2) }}</div>
 @endif
-
-
-<br>
-                
-            <h3>
-                Grand Total Sales :
-                {{ $totalNew + $totalOld }}
-            </h3>
-            </div>
-            
-        </div>
-    </div>
-
-    
+</td></tr>
+@empty<tr><td colspan="6" class="text-center">No sales found.</td></tr>@endforelse
+</tbody><tfoot><tr class="font-bold"><td colspan="2">New Sales Total (Original Invoice; unchanged)</td><td class="text-right">{{ number_format($totalNew,2) }}</td><td class="text-right">{{ number_format($paidNew,2) }}</td><td class="text-right">{{ number_format($dueNew,2) }}</td><td>Linked Replacement Adjustment Total: {{ number_format($adjustmentGrand,2) }}</td></tr></tfoot></table></div>
+@php $totalOld=0; $paidOld=0; $dueOld=0; @endphp
+@if($oldSales->isNotEmpty())<h3 class="font-bold text-lg mt-8 mb-2">Old Product Sales</h3><table class="table table-bordered w-full text-sm"><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Paid</th><th>Due</th></tr></thead><tbody>@foreach($oldSales as $sale)@php $totalOld+=(float)$sale->total_amount; $paidOld+=(float)$sale->paid_amount; $dueOld+=(float)$sale->due_amount; @endphp<tr><td>{{ $sale->invoice_no }}</td><td>{{ \Carbon\Carbon::parse($sale->sale_date)->format('d-m-Y') }}</td><td>{{ $sale->customer->customer_name ?? '' }}</td><td>{{ number_format($sale->total_amount,2) }}</td><td>{{ number_format($sale->paid_amount,2) }}</td><td>{{ number_format($sale->due_amount,2) }}</td></tr>@endforeach</tbody><tfoot><tr class="font-bold"><td colspan="3">Total</td><td>{{ number_format($totalOld,2) }}</td><td>{{ number_format($paidOld,2) }}</td><td>{{ number_format($dueOld,2) }}</td></tr></tfoot></table>@endif
+<div class="mt-6 p-4 bg-gray-50 rounded"><div>Original New Product Sales: <strong>{{ number_format($totalNew,2) }}</strong></div><div>Linked Replacement Adjustment (separate; not written back to invoice): <strong>{{ number_format($adjustmentGrand,2) }}</strong></div><div>Old Product Sales: <strong>{{ number_format($totalOld,2) }}</strong></div><div class="text-lg font-bold mt-2">Sales + Linked Adjustment: {{ number_format($totalNew + $totalOld + $adjustmentGrand,2) }}</div><small class="text-gray-600">এটি রিপোর্টের সমন্বিত প্রদর্শন; মূল Invoice Total অপরিবর্তিত থাকে। Replacement Adjustment-কে আবার মূল Sales total-এর মধ্যে যোগ করা হয়নি।</small></div>
+</div></div></div>
 </x-app-layout>

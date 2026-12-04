@@ -17,7 +17,8 @@
             <thead>
                 <tr>
                     <th>Invoice</th>
-                    <th>Customer</th>
+                    <th style="width: 10%">Date</th>
+                    <th style="width: Auto">Customer</th>
                     <th>Old Product</th>
                     <th>New Product</th>
                     <th>Qty</th>
@@ -31,6 +32,12 @@
                 @foreach($replacements as $r)
                 <tr>
                     <td>{{ $r->sale->invoice_no }}</td>
+                    <td>
+                        {{ $r->replaceMent_date
+                            ? \Carbon\Carbon::parse($r->replaceMent_date)->format('d-m-Y')
+                            : 'N/A'
+                        }}
+                    </td>
                     <td><p>{{ $r->customer->customer_name ?? 'N/A' }}</p>
                         <p>{{ $r->customer->mobile ?? 'N/A' }}</p></td>
                     <td>{{ $r->oldProduct->product_name }}</td>

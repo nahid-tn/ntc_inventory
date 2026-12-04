@@ -1,38 +1,61 @@
-<x-app-layout>
+@extends('layouts.app')
 
-    <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800">
-            Edit Customer Payment
-        </h2>
-    </x-slot>
+@section('content')
+<div class="container-fluid">
 
-    <div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Update Customer Payment</h4>
 
-        <div class="card shadow-sm">
+        <a href="{{ route('customer-payment.show', $payment->id) }}"
+           class="btn btn-secondary">
+            Back
+        </a>
+    </div>
 
-            <div class="card-header bg-warning">
-                <h5 class="mb-0">Update Customer Payment</h5>
-            </div>
+    @if($payment->allocations->isNotEmpty())
+        <div class="alert alert-warning">
+            <strong>Notice:</strong>
+            এই Payment থেকে
+            {{ number_format($payment->allocations->sum('amount'), 2) }}
+            টাকা ইতোমধ্যে Invoice-এ বরাদ্দ আছে।
 
-            <div class="card-body">
+            Customer পরিবর্তন করা যাবে না, এবং সরাসরি Invoice নির্বাচন করা যাবে না।
+            বরাদ্দকৃত টাকার চেয়ে কম Amount দেওয়া যাবে না।
+        </div>
+    @endif
 
-                @include('customer_payment.form')
+    <div class="card">
 
-            </div>
+        <div class="card-header">
+            <strong>Edit Payment #{{ $payment->id }}</strong>
+        </div>
+
+        <div class="card-body">
+
+            <form action="{{ route('customer-payment.update', $payment->id) }}"
+                  method="POST">
+
+                @csrf
+                @method('PUT')
+
+                @include('customer_payment._form')
+
+                <hr>
+
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> Update Payment
+                </button>
+
+                <a href="{{ route('customer-payment.index') }}"
+                   class="btn btn-secondary">
+                    Cancel
+                </a>
+
+            </form>
 
         </div>
 
     </div>
 
-    @include('layouts.footer')
-
-    <link rel="stylesheet"
-          href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
-
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-
-    <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
-
-    @include('customer_payment.payment-script')
-
-</x-app-layout>
+</div>
+@endsection

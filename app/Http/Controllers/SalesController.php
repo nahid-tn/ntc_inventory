@@ -87,41 +87,33 @@ class SalesController extends Controller
         */
 
        $customerIds = $sales->pluck('customer_id')
-    ->filter()
-    ->unique()
-    ->values();
+            ->filter()
+            ->unique()
+            ->values();
 
-$customerDueTotals = [];
+        $customerDueTotals = [];
 
-if ($customerIds->isNotEmpty()) {
+        if ($customerIds->isNotEmpty()) {
 
-    $allSalesForCustomers = Sales::whereIn('customer_id', $customerIds)
-        ->with('receivedPayments')
-        ->get();
+            $allSalesForCustomers = Sales::whereIn('customer_id', $customerIds)
+                ->with('receivedPayments')
+                ->get();
 
-    foreach ($allSalesForCustomers as $sale) {
-
-        $paidFromSale = (float) ($sale->paid_amount ?? 0);
-
-        $paidFromReceived = (float) (
-            $sale->receivedPayments->sum('amount')
-        );
-
-        $totalPaid = $paidFromSale + $paidFromReceived;
-
-        // অতিরিক্ত পেমেন্টও মোট হিসাবে সমন্বয় হবে
-        $due = (float) $sale->total_amount - $totalPaid;
-
-        if (!isset($customerDueTotals[$sale->customer_id])) {
-            $customerDueTotals[$sale->customer_id] = 0;
+            foreach ($allSalesForCustomers as $sale) {
+                $paidFromSale = (float) ($sale->paid_amount ?? 0);
+                $paidFromReceived = (float) (
+                    $sale->receivedPayments->sum('amount')
+                );
+                $totalPaid = $paidFromSale + $paidFromReceived;
+                $due = (float) $sale->total_amount - $totalPaid;
+                if (!isset($customerDueTotals[$sale->customer_id])) {
+                    $customerDueTotals[$sale->customer_id] = 0;
+                }
+                $customerDueTotals[$sale->customer_id] += $due;
+            }
         }
 
-        $customerDueTotals[$sale->customer_id] += $due;
-    }
-}
-        /*
-        // প্রতিটি Invoice-এর আলাদা Due / অতিরিক্ত Payment
-        /*
+        /* প্রতিটি Invoice-এর আলাদা Due / অতিরিক্ত Payment/*
         |--------------------------------------------------------------------------
         | Overall Due
         |--------------------------------------------------------------------------
@@ -375,376 +367,691 @@ if ($customerIds->isNotEmpty()) {
         ));
     }
 
-    public function update(Request $request, $id)
-    {
-        $request->validate([
-            'invoice_no'       => 'required|string|max:255|unique:sales,invoice_no,' . $id,
-            'sale_date'        => 'required|date',
-            'customer_id'      => 'required|exists:customers,id',
-            'payment_method'   => 'required|string',
-            'paid_amount'      => 'nullable|numeric|min:0',
-            'tax_percentage'    => 'nullable|numeric|min:0',
-            'shipping_amount'  => 'nullable|numeric|min:0',
-            'discount_amount'  => 'nullable|numeric|min:0',
-            'body_date'        => 'nullable|date',
-            'note'             => 'nullable|string',
-            'products'              => 'sometimes|array',
-            'products.*.product_id' => 'nullable|exists:products,id',
-            'products.*.qty'        => 'nullable|numeric|min:0',
-            'products.*.price'      => 'nullable|numeric|min:0',
-            'products.*.unit'       => 'nullable|string',
-            'products.*.narration'  => 'nullable|string',
-            'old_products'              => 'sometimes|array',
-            'old_products.*.product_name' => 'nullable|string',
-            'old_products.*.qty'          => 'nullable|numeric|min:0',
-            'old_products.*.price'        => 'nullable|numeric|min:0',
-            'old_products.*.unit'         => 'nullable|string',
-            'old_products.*.narration'    => 'nullable|string',
-            'tracking_no' => 'nullable|string',
-        ]);
+    
+public function update(Request $request, $id)
+{
+    $request->validate([
+        'invoice_no'       => 'required|string|max:255|unique:sales,invoice_no,' . $id,
+        'sale_date'        => 'required|date',
+        'customer_id'      => 'required|exists:customers,id',
+        'payment_method'   => 'required|string',
+        'paid_amount'      => 'nullable|numeric|min:0',
+        'tax_percentage'   => 'nullable|numeric|min:0',
+        'shipping_amount'  => 'nullable|numeric|min:0',
+        'discount_amount'  => 'nullable|numeric|min:0',
+        'body_date'        => 'nullable|date',
+        'note'             => 'nullable|string',
+        'tracking_no'      => 'nullable|string',
 
-        DB::transaction(function () use ($request, $id) {
-            $sale = Sales::with([
-                'details.product',
-                'oldProductPurchases.details.oldProduct',
-                'receivedPayments',
-            ])
-                ->lockForUpdate()
-                ->findOrFail($id);
+        'products'                  => 'sometimes|array',
+        'products.*.product_id'     => 'nullable|exists:products,id',
+        'products.*.product_name'   => 'nullable|string|max:255',
+        'products.*.is_others'      => 'nullable|boolean',
+        'products.*.qty'            => 'nullable|numeric|min:0',
+        'products.*.price'          => 'nullable|numeric|min:0',
+        'products.*.unit'           => 'nullable|string|max:50',
+        'products.*.narration'      => 'nullable|string',
 
-            $existingProducts = $sale->details->map(function ($detail) {
-                return [
-                    'product_id' => (int) $detail->product_id,
-                    'qty'        => (float) $detail->qty,
-                    'unit'       => (string) ($detail->unit ?? 'pcs'),
-                    'price'      => (float) $detail->price,
-                    'narration'  => (string) ($detail->narration ?? ''),
-                ];
-            })->values()->all();
-            $productsSubmitted = array_key_exists('products', $request->all());
-            $products = $productsSubmitted
-                ? $request->input('products', [])
-                : $existingProducts;
-            $products = array_values(array_filter($products, function ($p) {
-                return !empty($p['product_id'])
-                    && (float) ($p['qty'] ?? 0) > 0;
-            }));
+        'old_products'              => 'sometimes|array',
+        'old_products.*.product_name' => 'nullable|string',
+        'old_products.*.qty'          => 'nullable|numeric|min:0',
+        'old_products.*.price'        => 'nullable|numeric|min:0',
+        'old_products.*.unit'         => 'nullable|string',
+        'old_products.*.narration'    => 'nullable|string',
+    ]);
 
-            $normalizeProducts = function ($items) {
-                $normalized = [];
-                foreach ($items as $item) {
-                    $normalized[] = [
-                        'product_id' => (int) ($item['product_id'] ?? 0),
-                        'qty'        => round((float) ($item['qty'] ?? 0), 4),
-                        'unit'       => (string) ($item['unit'] ?? 'pcs'),
-                        'price'      => round((float) ($item['price'] ?? 0), 2),
-                        'narration'  => trim((string) ($item['narration'] ?? '')),
-                    ];
+    DB::transaction(function () use ($request, $id) {
+
+        $sale = Sales::with([
+            'details.product',
+            'oldProductPurchases.details.oldProduct',
+            'receivedPayments',
+        ])
+            ->lockForUpdate()
+            ->findOrFail($id);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Existing Products
+        |--------------------------------------------------------------------------
+        */
+
+        $existingProducts = $sale->details->map(function ($detail) {
+            return [
+                'product_id'   => (int) $detail->product_id,
+                'product_name' => (string) (
+                    $detail->product->product_name ?? ''
+                ),
+                'is_others'    => 0,
+                'qty'          => (float) $detail->qty,
+                'unit'         => (string) ($detail->unit ?? 'pcs'),
+                'price'        => (float) $detail->price,
+                'narration'    => (string) ($detail->narration ?? ''),
+            ];
+        })->values()->all();
+
+        $productsSubmitted = array_key_exists(
+            'products',
+            $request->all()
+        );
+
+        $products = $productsSubmitted
+            ? $request->input('products', [])
+            : $existingProducts;
+
+        /*
+        |--------------------------------------------------------------------------
+        | Filter Products
+        |--------------------------------------------------------------------------
+        | Existing product: product_id required.
+        | New product: is_others = 1 and product_name required.
+        */
+
+        $products = array_values(array_filter(
+            $products,
+            function ($p) {
+                $qty = (float) ($p['qty'] ?? 0);
+
+                if ($qty <= 0) {
+                    return false;
                 }
 
-                usort($normalized, function ($a, $b) {
-                    return strcmp(
-                        json_encode($a),
-                        json_encode($b)
-                    );
-                });
+                $isOthers = (int) ($p['is_others'] ?? 0) === 1;
 
-                return $normalized;
-            };
+                if ($isOthers) {
+                    return trim(
+                        (string) ($p['product_name'] ?? '')
+                    ) !== '';
+                }
 
-            $productsChanged = $productsSubmitted
-                && $normalizeProducts($existingProducts)
-                    !== $normalizeProducts($products);
-            $existingOldProducts = [];
-            foreach ($sale->oldProductPurchases as $purchase) {
-                foreach ($purchase->details as $detail) {
-                    $existingOldProducts[] = [
-                        'product_name' => (string) (
-                            $detail->oldProduct->product_name ?? ''
-                        ),
-                        'qty' => (float) $detail->qty,
-                        'unit' => (string) (
-                            $detail->unit ?? 'pcs'
-                        ),
-                        'price' => (float) $detail->price,
-                        'narration' => (string) (
-                            $detail->narration ?? ''
-                        ),
-                    ];
+                return !empty($p['product_id']);
+            }
+        ));
+
+        /*
+        |--------------------------------------------------------------------------
+        | Normalize Products
+        |--------------------------------------------------------------------------
+        */
+
+        $normalizeProducts = function ($items) {
+            $normalized = [];
+
+            foreach ($items as $item) {
+                $normalized[] = [
+                    'product_id' => (int) (
+                        $item['product_id'] ?? 0
+                    ),
+
+                    'product_name' => trim(
+                        (string) ($item['product_name'] ?? '')
+                    ),
+
+                    'is_others' => (int) (
+                        $item['is_others'] ?? 0
+                    ),
+
+                    'qty' => round(
+                        (float) ($item['qty'] ?? 0),
+                        4
+                    ),
+
+                    'unit' => (string) (
+                        $item['unit'] ?? 'pcs'
+                    ),
+
+                    'price' => round(
+                        (float) ($item['price'] ?? 0),
+                        2
+                    ),
+
+                    'narration' => trim(
+                        (string) ($item['narration'] ?? '')
+                    ),
+                ];
+            }
+
+            usort($normalized, function ($a, $b) {
+                return strcmp(
+                    json_encode($a),
+                    json_encode($b)
+                );
+            });
+
+            return $normalized;
+        };
+
+        $productsChanged = $productsSubmitted
+            && $normalizeProducts($existingProducts)
+                !== $normalizeProducts($products);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Existing Old Products
+        |--------------------------------------------------------------------------
+        */
+
+        $existingOldProducts = [];
+
+        foreach ($sale->oldProductPurchases as $purchase) {
+            foreach ($purchase->details as $detail) {
+                $existingOldProducts[] = [
+                    'product_name' => (string) (
+                        $detail->oldProduct->product_name ?? ''
+                    ),
+
+                    'qty' => (float) $detail->qty,
+
+                    'unit' => (string) (
+                        $detail->unit ?? 'pcs'
+                    ),
+
+                    'price' => (float) $detail->price,
+
+                    'narration' => (string) (
+                        $detail->narration ?? ''
+                    ),
+                ];
+            }
+        }
+
+        $oldProductsSubmitted = array_key_exists(
+            'old_products',
+            $request->all()
+        );
+
+        $oldProducts = $oldProductsSubmitted
+            ? $request->input('old_products', [])
+            : $existingOldProducts;
+
+        $oldProducts = array_values(array_filter(
+            $oldProducts,
+            function ($op) {
+                return trim(
+                    (string) ($op['product_name'] ?? '')
+                ) !== '';
+            }
+        ));
+
+        $normalizeOldProducts = function ($items) {
+            $normalized = [];
+
+            foreach ($items as $item) {
+                $normalized[] = [
+                    'product_name' => trim(
+                        (string) ($item['product_name'] ?? '')
+                    ),
+
+                    'qty' => round(
+                        (float) ($item['qty'] ?? 0),
+                        4
+                    ),
+
+                    'unit' => (string) (
+                        $item['unit'] ?? 'pcs'
+                    ),
+
+                    'price' => round(
+                        (float) ($item['price'] ?? 0),
+                        2
+                    ),
+
+                    'narration' => trim(
+                        (string) ($item['narration'] ?? '')
+                    ),
+                ];
+            }
+
+            usort($normalized, function ($a, $b) {
+                return strcmp(
+                    json_encode($a),
+                    json_encode($b)
+                );
+            });
+
+            return $normalized;
+        };
+
+        $oldProductsChanged = $oldProductsSubmitted
+            && $normalizeOldProducts($existingOldProducts)
+                !== $normalizeOldProducts($oldProducts);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Restore Existing Product Stock
+        |--------------------------------------------------------------------------
+        */
+
+        if ($productsChanged) {
+
+            foreach ($sale->details as $detail) {
+
+                if ($detail->product) {
+
+                    $product = Product::whereKey(
+                        $detail->product_id
+                    )
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($product) {
+                        $product->increment(
+                            'stock',
+                            (float) $detail->qty
+                        );
+                    }
                 }
             }
 
-            $oldProductsSubmitted = array_key_exists('old_products',$request->all());
-            $oldProducts = $oldProductsSubmitted ? $request->input('old_products', []) : $existingOldProducts;
-            $oldProducts = array_values(array_filter(
-                $oldProducts,
-                function ($op) {
-                    return trim($op['product_name'] ?? '') !== '';
-                }
-            ));
+            $sale->details()->delete();
+        }
 
-            $normalizeOldProducts = function ($items) {
-                $normalized = [];
-                foreach ($items as $item) {
-                    $normalized[] = [
-                        'product_name' => trim(
-                            (string) ($item['product_name'] ?? '')
-                        ),
-                        'qty' => round((float) ($item['qty'] ?? 0), 4),
-                        'unit' => (string) ($item['unit'] ?? 'pcs'),
-                        'price' => round((float) ($item['price'] ?? 0), 2),
-                        'narration' => trim(
-                            (string) ($item['narration'] ?? '')
-                        ),
-                    ];
-                }
+        /*
+        |--------------------------------------------------------------------------
+        | Restore Existing Old Product Stock
+        |--------------------------------------------------------------------------
+        */
 
-                usort($normalized, function ($a, $b) {
-                    return strcmp(
-                        json_encode($a),
-                        json_encode($b)
-                    );
-                });
-                return $normalized;
-            };
+        if ($oldProductsChanged) {
 
-            $oldProductsChanged = $oldProductsSubmitted
-                && $normalizeOldProducts($existingOldProducts)
-                    !== $normalizeOldProducts($oldProducts);
-            if ($productsChanged) {
-                foreach ($sale->details as $detail) {
-                    if ($detail->product) {
-                        $product = Product::whereKey($detail->product_id)
+            foreach ($sale->oldProductPurchases as $purchase) {
+
+                foreach ($purchase->details as $detail) {
+
+                    if ($detail->oldProduct) {
+
+                        $oldProduct = OldProduct::whereKey(
+                            $detail->old_product_id
+                        )
                             ->lockForUpdate()
                             ->first();
-                        if ($product) {
-                            $product->increment(
-                                'stock',
-                                (float) $detail->qty
+
+                        if ($oldProduct) {
+
+                            $oldProduct->qty = max(
+                                0,
+                                (float) $oldProduct->qty
+                                    - (float) $detail->qty
                             );
+
+                            $oldProduct->total = round(
+                                (float) $oldProduct->qty
+                                    * (float) $oldProduct->price,
+                                2
+                            );
+
+                            $oldProduct->save();
                         }
                     }
                 }
 
-                $sale->details()->delete();
+                $purchase->details()->delete();
+                $purchase->delete();
             }
-            if ($oldProductsChanged) {
-                foreach ($sale->oldProductPurchases as $purchase) {
-                    foreach ($purchase->details as $detail) {
-                        if ($detail->oldProduct) {
-                            $oldProduct = OldProduct::whereKey(
-                                $detail->old_product_id
-                            )
-                                ->lockForUpdate()
-                                ->first();
-                            if ($oldProduct) {
-                                $oldProduct->qty = max(
-                                    0,
-                                    (float) $oldProduct->qty
-                                        - (float) $detail->qty
-                                );
+        }
 
-                                $oldProduct->total = round(
-                                    (float) $oldProduct->qty
-                                        * (float) $oldProduct->price,
-                                    2
-                                );
-                                $oldProduct->save();
-                            }
-                        }
-                    }
+        /*
+        |--------------------------------------------------------------------------
+        | Calculate New Product Subtotal
+        |--------------------------------------------------------------------------
+        */
 
-                    $purchase->details()->delete();
-                    $purchase->delete();
-                }
-            }
+        $subtotal = 0;
 
-            $subtotal = 0;
+        foreach ($products as $p) {
+
+            $qty = (float) ($p['qty'] ?? 0);
+            $price = (float) ($p['price'] ?? 0);
+
+            $subtotal += $qty * $price;
+        }
+
+        $subtotal = round($subtotal, 2);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Calculate Old Product Total
+        |--------------------------------------------------------------------------
+        */
+
+        $oldTotal = 0;
+
+        foreach ($oldProducts as $op) {
+
+            $qty = (float) ($op['qty'] ?? 0);
+            $price = (float) ($op['price'] ?? 0);
+
+            $oldTotal += $qty * $price;
+        }
+
+        $oldTotal = round($oldTotal, 2);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Tax, Shipping, Discount
+        |--------------------------------------------------------------------------
+        */
+
+        $taxPercent = (float) $request->input(
+            'tax_percentage',
+            $sale->tax_percentage ?? 0
+        );
+
+        $taxAmount = round(
+            ($subtotal * $taxPercent) / 100,
+            2
+        );
+
+        $shipping = (float) $request->input(
+            'shipping_amount',
+            $sale->shipping_amount ?? 0
+        );
+
+        $discount = (float) $request->input(
+            'discount_amount',
+            $sale->discount_amount ?? 0
+        );
+
+        $grandTotal = round(
+            max(
+                $subtotal
+                    + $taxAmount
+                    + $shipping
+                    - $oldTotal
+                    - $discount,
+                0
+            ),
+            2
+        );
+
+        /*
+        |--------------------------------------------------------------------------
+        | Update Sale
+        |--------------------------------------------------------------------------
+        */
+
+        $sale->fill([
+            'invoice_no' => $request->input(
+                'invoice_no',
+                $sale->invoice_no
+            ),
+
+            'sale_date' => $request->input(
+                'sale_date',
+                $sale->sale_date
+            ),
+
+            'customer_id' => $request->input(
+                'customer_id',
+                $sale->customer_id
+            ),
+
+            'subtotal'        => $subtotal,
+            'tax_percentage'  => $taxPercent,
+            'tax_amount'      => $taxAmount,
+            'shipping_amount' => $shipping,
+            'discount_amount' => $discount,
+            'total_amount'    => $grandTotal,
+
+            'note' => $request->input(
+                'note',
+                $sale->note
+            ),
+
+            'body_date' => $request->input(
+                'body_date',
+                $sale->body_date
+            ),
+        ]);
+
+        if ($sale->isDirty()) {
+            $sale->save();
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Save Products (Existing + New)
+        |--------------------------------------------------------------------------
+        */
+
+        if ($productsChanged) {
+
             foreach ($products as $p) {
+
                 $qty = (float) ($p['qty'] ?? 0);
                 $price = (float) ($p['price'] ?? 0);
-                $subtotal += $qty * $price;
+                $unit = $p['unit'] ?? 'pcs';
+
+                if ($qty <= 0) {
+                    continue;
+                }
+
+                $isOthers = (int) (
+                    $p['is_others'] ?? 0
+                ) === 1;
+
+                /*
+                |--------------------------------------------------------------------------
+                | New Product Entry
+                |--------------------------------------------------------------------------
+                */
+
+                if ($isOthers) {
+
+                    $productName = trim(
+                        (string) ($p['product_name'] ?? '')
+                    );
+
+                    if ($productName === '') {
+                        continue;
+                    }
+
+                    // একই নামের পণ্য থাকলে সেটিই ব্যবহার হবে।
+                    $product = Product::where(
+                        'product_name',
+                        $productName
+                    )
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$product) {
+
+                        $product = new Product();
+
+                        $product->product_name = $productName;
+
+                        /*
+                         * আপনার products টেবিলের প্রয়োজনীয়
+                         * অন্যান্য NOT NULL কলাম থাকলে এখানে
+                         * সেগুলোর default value দিতে হবে।
+                         */
+
+                        $product->stock = 0;
+
+                        $product->save();
+                    }
+
+                    $productId = $product->id;
+
+                } else {
+
+                    $product = Product::whereKey(
+                        $p['product_id']
+                    )
+                        ->lockForUpdate()
+                        ->firstOrFail();
+
+                    $productId = $product->id;
+                }
+
+                /*
+                |--------------------------------------------------------------------------
+                | Save Sale Detail
+                |--------------------------------------------------------------------------
+                */
+
+                SaleDetail::create([
+                    'sale_id'    => $sale->id,
+                    'product_id' => $productId,
+                    'qty'        => $qty,
+                    'unit'       => $unit,
+                    'price'      => $price,
+                    'total'      => round(
+                        $qty * $price,
+                        2
+                    ),
+                    'narration'  => $p['narration'] ?? null,
+                ]);
+
+                /*
+                |--------------------------------------------------------------------------
+                | Deduct Stock
+                |--------------------------------------------------------------------------
+                */
+
+                $product->decrement('stock', $qty);
             }
+        }
 
-            $subtotal = round($subtotal, 2);
-            $oldTotal = 0;
+        /*
+        |--------------------------------------------------------------------------
+        | Save Old Products
+        |--------------------------------------------------------------------------
+        */
 
-            foreach ($oldProducts as $op) {
-                $qty = (float) ($op['qty'] ?? 0);
-                $price = (float) ($op['price'] ?? 0);
-                $oldTotal += $qty * $price;
-            }
+        if ($oldProductsChanged && count($oldProducts) > 0) {
 
-            $oldTotal = round($oldTotal, 2);
-            $taxPercent = (float) $request->input(
-                'tax_percentage',
-                $sale->tax_percentage ?? 0
-            );
+            $purchase = OldProductPurchase::create([
+                'purchase_no' => 'OP-'
+                    . now()->format('YmdHis')
+                    . '-'
+                    . $sale->id,
 
-            $taxAmount = round(
-                ($subtotal * $taxPercent) / 100, 2
-            );
+                'sale_id'       => $sale->id,
+                'total'         => $oldTotal,
 
-            $shipping = (float) $request->input(
-                'shipping_amount',
-                $sale->shipping_amount ?? 0
-            );
-
-            $discount = (float) $request->input(
-                'discount_amount',
-                $sale->discount_amount ?? 0
-            );
-
-            $grandTotal = round(max(
-                $subtotal + $taxAmount + $shipping - $oldTotal - $discount, 0 ), 2);
-            $sale->fill([
-                'invoice_no'      => $request->input(
-                    'invoice_no',
-                    $sale->invoice_no
-                ),
-                'sale_date'       => $request->input(
+                'purchase_date' => $request->input(
                     'sale_date',
                     $sale->sale_date
                 ),
-                'customer_id'     => $request->input(
-                    'customer_id',
-                    $sale->customer_id
-                ),
-                'subtotal'        => $subtotal,
-                'tax_percentage'  => $taxPercent,
-                'tax_amount'      => $taxAmount,
-                'shipping_amount' => $shipping,
-                'discount_amount' => $discount,
-                'total_amount'    => $grandTotal,
-                'note'            => $request->input('note', $sale->note),
-                'body_date'       => $request->input(
-                    'body_date',
-                    $sale->body_date
-                ),
             ]);
 
-            if ($sale->isDirty()) {
-                $sale->save();
-            }
+            foreach ($oldProducts as $op) {
 
-            if ($productsChanged) {
-                foreach ($products as $p) {
-                    $qty = (float) ($p['qty'] ?? 0);
-                    $price = (float) ($p['price'] ?? 0);
-                    if (empty($p['product_id']) || $qty <= 0) {
-                        continue;
-                    }
+                $name = trim($op['product_name']);
 
-                    $product = Product::whereKey($p['product_id'])
-                        ->lockForUpdate()
-                        ->firstOrFail();
-                    SaleDetail::create([
-                        'sale_id'    => $sale->id,
-                        'product_id' => $product->id,
-                        'qty'        => $qty,
-                        'unit'       => $p['unit'] ?? 'pcs',
-                        'price'      => $price,
-                        'total'      => round($qty * $price, 2),
-                        'narration'  => $p['narration'] ?? null,
-                    ]);
-                    $product->decrement('stock', $qty);
+                $qty = (float) ($op['qty'] ?? 0);
+                $price = (float) ($op['price'] ?? 0);
+                $unit = $op['unit'] ?? 'pcs';
+
+                if ($qty <= 0) {
+                    continue;
                 }
-            }
 
-            if ($oldProductsChanged && count($oldProducts) > 0) {
-                $purchase = OldProductPurchase::create([
-                    'purchase_no' => 'OP-'
-                        . now()->format('YmdHis') . '-' . $sale->id,
+                $oldProduct = OldProduct::firstOrCreate(
+                    ['product_name' => $name],
+                    [
+                        'qty'   => 0,
+                        'unit'  => $unit,
+                        'price' => 0,
+                        'total' => 0,
+                    ]
+                );
+
+                $oldProduct->qty =
+                    (float) $oldProduct->qty + $qty;
+
+                $oldProduct->unit = $unit;
+                $oldProduct->price = $price;
+
+                $oldProduct->total = round(
+                    (float) $oldProduct->qty * $price,
+                    2
+                );
+
+                $oldProduct->save();
+
+                OldProductPurchaseDetail::create([
+                    'old_product_purchase_id' => $purchase->id,
+                    'old_product_id'          => $oldProduct->id,
+                    'qty'                     => $qty,
+                    'unit'                    => $unit,
+                    'price'                   => $price,
+
+                    'total_amount' => round(
+                        $qty * $price,
+                        2
+                    ),
+
+                    'narration' => $op['narration'] ?? null,
+                ]);
+            }
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Payment Adjustment
+        |--------------------------------------------------------------------------
+        */
+
+        if ($request->exists('paid_amount')) {
+
+            $previousReceived = round(
+                (float) SalesReceived::where(
+                    'sale_id',
+                    $sale->id
+                )->sum('amount'),
+                2
+            );
+
+            $newPaid = round(
+                (float) $request->input('paid_amount', 0),
+                2
+            );
+
+            $difference = round(
+                $newPaid - $previousReceived,
+                2
+            );
+
+            if (abs($difference) >= 0.01) {
+
+                SalesReceived::create([
                     'sale_id'       => $sale->id,
-                    'total'         => $oldTotal,
-                    'purchase_date' => $request->input( 'sale_date', $sale->sale_date
+                    'customer_id'   => $sale->customer_id,
+
+                    'received_date' => $request->input(
+                        'sale_date',
+                        $sale->sale_date
+                    ),
+
+                    'amount' => $difference,
+
+                    'received_method' => $request->input(
+                        'payment_method'
+                    ),
+
+                    'payment_type' => $difference < 0
+                        ? 'Refund Adjustment'
+                        : (
+                            $newPaid >= $grandTotal
+                                ? 'Full'
+                                : 'Partial Payment'
+                        ),
+
+                    'tracking_no' => $request->input(
+                        'tracking_no'
                     ),
                 ]);
-
-                foreach ($oldProducts as $op) {
-                    $name = trim($op['product_name']);
-                    $qty = (float) ($op['qty'] ?? 0);
-                    $price = (float) ($op['price'] ?? 0);
-                    $unit = $op['unit'] ?? 'pcs';
-                    if ($qty <= 0) {
-                        continue;
-                    }
-                    $oldProduct = OldProduct::firstOrCreate(
-                        ['product_name' => $name],
-                        [
-                            'qty'   => 0,
-                            'unit'  => $unit,
-                            'price' => 0,
-                            'total' => 0,
-                        ]
-                    );
-
-                    $oldProduct->qty =
-                        (float) $oldProduct->qty + $qty;
-                    $oldProduct->unit = $unit;
-                    $oldProduct->price = $price;
-                    $oldProduct->total = round(
-                        (float) $oldProduct->qty * $price,
-                        2
-                    );
-
-                    $oldProduct->save();
-                    OldProductPurchaseDetail::create([
-                        'old_product_purchase_id' => $purchase->id,
-                        'old_product_id'          => $oldProduct->id,
-                        'qty'                     => $qty,
-                        'unit'                    => $unit,
-                        'price'                   => $price,
-                        'total_amount'             => round(
-                            $qty * $price,
-                            2
-                        ),
-                        'narration' => $op['narration'] ?? null,
-                    ]);
-                }
             }
+        }
+    });
 
-            if ($request->exists('paid_amount')) {
-                $previousReceived = round(
-                    (float) SalesReceived::where('sale_id', $sale->id)
-                        ->sum('amount'), 2
-                );
+    return redirect()
+        ->route('sale.index')
+        ->with('success', 'Sale Updated Successfully');
+}
 
-                $newPaid = round(
-                    (float) $request->input('paid_amount', 0), 2
-                );
-
-                $difference = round(
-                    $newPaid - $previousReceived, 2
-                );
-
-                if (abs($difference) >= 0.01) {
-                    SalesReceived::create([
-                        'sale_id'         => $sale->id,
-                        'customer_id'     => $sale->customer_id,
-                        'received_date'   => $request->input(
-                            'sale_date', $sale->sale_date
-                        ),
-                        'amount'          => $difference,
-                        'received_method' => $request->input('payment_method'),
-                        'payment_type'    => $difference < 0
-                            ? 'Refund Adjustment'
-                            : (
-                                $newPaid >= $grandTotal
-                                    ? 'Full'
-                                    : 'Partial Payment'
-                            ),
-                        'tracking_no' => $request->input('tracking_no'),
-                    ]);
-                }
-            }
-
-        });
-
-        return redirect()
-            ->route('sale.index')
-            ->with('success', 'Sale Updated Successfully');
-    }
 
 
     public function view($id)
@@ -1154,125 +1461,557 @@ if ($customerIds->isNotEmpty()) {
         return $mpdf->output('Sale_' . $invoice . '.pdf', 'D');
     }
     
+// public function partialPaymentPdf($id)
+// {
+//     $sale = Sales::with([
+//         'customer',
+//         'details.product',
+//         'oldProductPurchases.details.oldProduct',
+//         'receivedPayments'
+//     ])->findOrFail($id);
+
+//     $companyInfo = DB::table('company_info')->first();
+//     $discount = $sale->discount_amount ?? 0;
+//     $receivedTotal = $sale->receivedPayments->sum('amount') ?? 0;
+//     $netTotal = ($sale->total_amount ?? 0) - $discount;
+//     $totalPaid = ($sale->paid_amount ?? 0) + $receivedTotal;
+//     $currentDue = $netTotal - $totalPaid;
+//     $previousSales = Sales::where('customer_id', $sale->customer_id)
+//         ->where('id', '!=', $sale->id)
+//         ->get();
+
+//     $previousDue = 0;
+//     foreach ($previousSales as $prev) {
+//         $prevReceived = DB::table('sales_received')
+//             ->where('sale_id', $prev->id)
+//             ->sum('amount');
+//         $prevDiscount = $prev->discount_amount ?? 0;
+//         $prevNet = ($prev->total_amount ?? 0) - $prevDiscount;
+//         $prevPaid = ($prev->paid_amount ?? 0) + $prevReceived;
+//         $previousDue += ($prevNet - $prevPaid);
+//     }
+
+//     $previousDue = (float) $previousDue;
+//     $totalDue = $previousDue + $currentDue;
+//     $oldProducts = collect();
+//     $oldTotal = 0;
+//     foreach ($sale->oldProductPurchases as $purchase) {
+//         foreach ($purchase->details as $item) {
+//             $qty = $item->qty ?? 0;
+//             $price = $item->price ?? 0;
+//             $line = $qty * $price;
+//             $oldTotal += $line;
+//             $oldProducts->push((object)[
+//                 'product_name' => $item->oldProduct->product_name ?? 'Old Product',
+//                 'qty'          => $qty,
+//                 'price'        => $price,
+//                 'total'        => $line,
+//             ]);
+//         }
+//     }
+//     $lastSalesData = Sales::where('customer_id', $sale->customer_id)
+//         ->orderBy('sale_date', 'DESC')
+//         ->take(10)
+//         ->get()
+//         ->map(function ($s) use ($sale) {
+//             $received = DB::table('sales_received')
+//                 ->where('sale_id', $s->id)
+//                 ->sum('amount');
+//             $discount = $s->discount_amount ?? 0;
+//             $net = ($s->total_amount ?? 0) - $discount;
+//             $paid = ($s->paid_amount ?? 0) + $received;
+//             return [
+//                 'invoice' => $s->invoice_no,
+//                 'date'    => $s->sale_date,
+//                 'total'   => $net,
+//                 'paid'    => $paid,
+//                 'due'     => ($net - $paid),
+//                 'is_current' => $s->id == $sale->id
+//             ];
+//         });
+
+//     $totalSaleAmount = $lastSalesData->sum('total');
+//     $totalSalePaid   = $lastSalesData->sum('paid');
+//     $totalSaleDue    = $lastSalesData->sum('due');
+
+//     $html = view('sale.partial_payment_pdf', [
+//         'sale'          => $sale,
+//         'companyInfo'   => $companyInfo,
+//         'discount'      => $discount,
+//         'receivedTotal' => $receivedTotal,
+//         'netTotal'      => $netTotal,
+//         'totalPaid'     => $totalPaid,
+//         'currentDue'    => $currentDue,
+//         'previousDue'   => $previousDue,
+//         'totalDue'      => $totalDue,
+//         'oldProducts'   => $oldProducts,
+//         'oldTotal'      => $oldTotal,
+//         'lastSalesData' => $lastSalesData,
+//         'totalSaleAmount' => $totalSaleAmount,
+//         'totalSalePaid'   => $totalSalePaid,
+//         'totalSaleDue'    => $totalSaleDue,
+//     ])->render();
+
+//     $mpdf = new \Mpdf\Mpdf([
+//         'mode' => 'utf-8',
+//         'format' => 'A4',
+//         'autoScriptToLang' => true,
+//         'autoLangToFont' => true,
+//         'fontDir' => array_merge(
+//             (new \Mpdf\Config\ConfigVariables())->getDefaults()['fontDir'],
+//             [public_path('fonts')]
+//         ),
+//         'fontdata' => (new \Mpdf\Config\FontVariables())->getDefaults()['fontdata'] + [
+//             'solaimanlipi' => [
+//                 'R' => 'SolaimanLipi.ttf',
+//             ]
+//         ],
+//         'default_font' => 'solaimanlipi',
+//         'margin_top' => 10,
+//         'margin_bottom' => 10,
+//         'margin_left' => 10,
+//         'margin_right' => 10,
+//     ]);
+
+//     $mpdf->WriteHTML($html);
+//     return response(
+//         $mpdf->Output('Partial_Payment_' . $sale->invoice_no . '.pdf', 'S'),
+//         200,
+//         [
+//             'Content-Type' => 'application/pdf',
+//             'Content-Disposition' => 'inline; filename="Partial_Payment_' . $sale->invoice_no . '.pdf"',
+//         ]
+//     );
+// }
+
+
 public function partialPaymentPdf($id)
 {
+    /*
+    |--------------------------------------------------------------------------
+    | Load Sale Information
+    |--------------------------------------------------------------------------
+    */
+
     $sale = Sales::with([
         'customer',
         'details.product',
         'oldProductPurchases.details.oldProduct',
-        'receivedPayments'
+        'receivedPayments',
     ])->findOrFail($id);
 
     $companyInfo = DB::table('company_info')->first();
-    $discount = $sale->discount_amount ?? 0;
-    $receivedTotal = $sale->receivedPayments->sum('amount') ?? 0;
-    $netTotal = ($sale->total_amount ?? 0) - $discount;
-    $totalPaid = ($sale->paid_amount ?? 0) + $receivedTotal;
-    $currentDue = $netTotal - $totalPaid;
-    $previousSales = Sales::where('customer_id', $sale->customer_id)
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Old Product Total Helper
+    |--------------------------------------------------------------------------
+    */
+
+    $getOldProductTotal = function ($sale) {
+
+        $total = 0;
+
+        foreach ($sale->oldProductPurchases ?? [] as $purchase) {
+
+            foreach ($purchase->details ?? [] as $item) {
+
+                $qty = (float) ($item->qty ?? 0);
+                $price = (float) ($item->price ?? 0);
+
+                $total += ($qty * $price);
+            }
+        }
+
+        return round($total, 2);
+    };
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Current Invoice Calculation
+    |--------------------------------------------------------------------------
+    */
+
+    $discount = (float) ($sale->discount_amount ?? 0);
+
+    // পুরাতন পণ্যের মোট মূল্য
+    $oldTotal = $getOldProductTotal($sale);
+
+    // বর্তমান চালানের মোট (Discount বাদ দিয়ে)
+    $netTotal = round(
+        (float) ($sale->total_amount ?? 0) - $discount,
+        2
+    );
+
+    // Received Payments
+    $receivedTotal = (float) $sale->receivedPayments->sum('amount');
+
+    // Sales Table-এর Paid Amount
+    $salePaidAmount = (float) ($sale->paid_amount ?? 0);
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Actual Payment Calculation
+    |--------------------------------------------------------------------------
+    | এই হিসাব ধরে নেওয়া হয়েছে যে পুরাতন পণ্যের মূল্য
+    | sales.paid_amount-এর মধ্যে আগে থেকেই অন্তর্ভুক্ত।
+    |
+    | তাই পুরাতন পণ্যের মূল্য দ্বিতীয়বার Payment হিসেবে
+    | গণনা করা হবে না।
+    */
+
+    $actualSalePaid = max(
+        0,
+        $salePaidAmount - $oldTotal
+    );
+
+    // প্রকৃত মোট পরিশোধ
+    $totalPaid = round(
+        $actualSalePaid + $receivedTotal,
+        2
+    );
+
+    // বর্তমান চালানের বাকি
+    // Negative Due অনুমোদিত
+    $currentDue = round(
+        $netTotal - $totalPaid,
+        2
+    );
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Previous Customer Due Calculation
+    |--------------------------------------------------------------------------
+    */
+
+    $previousSales = Sales::with([
+        'receivedPayments',
+        'oldProductPurchases.details.oldProduct',
+    ])
+        ->where('customer_id', $sale->customer_id)
         ->where('id', '!=', $sale->id)
         ->get();
 
     $previousDue = 0;
+
     foreach ($previousSales as $prev) {
-        $prevReceived = DB::table('sales_received')
-            ->where('sale_id', $prev->id)
-            ->sum('amount');
-        $prevDiscount = $prev->discount_amount ?? 0;
-        $prevNet = ($prev->total_amount ?? 0) - $prevDiscount;
-        $prevPaid = ($prev->paid_amount ?? 0) + $prevReceived;
+
+        $prevOldTotal = $getOldProductTotal($prev);
+
+        $prevReceived = (float) $prev->receivedPayments->sum('amount');
+
+        $prevDiscount = (float) ($prev->discount_amount ?? 0);
+
+        $prevNet = round(
+            (float) ($prev->total_amount ?? 0) - $prevDiscount,
+            2
+        );
+
+        $prevSalePaid = (float) ($prev->paid_amount ?? 0);
+
+        // পুরাতন পণ্যের মূল্য বাদ দিয়ে প্রকৃত পেমেন্ট
+        $prevActualPaid = max(
+            0,
+            $prevSalePaid - $prevOldTotal
+        );
+
+        // পূর্ববর্তী চালানের প্রকৃত মোট পরিশোধ
+        $prevPaid = round(
+            $prevActualPaid + $prevReceived,
+            2
+        );
+
+        // Negative Due সহ হিসাব
         $previousDue += ($prevNet - $prevPaid);
     }
 
-    $previousDue = (float) $previousDue;
-    $totalDue = $previousDue + $currentDue;
+    $previousDue = round($previousDue, 2);
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Customer Total Due
+    |--------------------------------------------------------------------------
+    | এটি বর্তমান চালান এবং পূর্ববর্তী সব চালানের সম্মিলিত বাকি।
+    */
+
+    $customerTotalDue = round(
+        $previousDue + $currentDue,
+        2
+    );
+
+    // Compatibility: পুরাতন View-তে totalDue থাকলে সেটিও কাজ করবে
+    $totalDue = $customerTotalDue;
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Old Product List
+    |--------------------------------------------------------------------------
+    */
+
     $oldProducts = collect();
-    $oldTotal = 0;
+
     foreach ($sale->oldProductPurchases as $purchase) {
+
         foreach ($purchase->details as $item) {
-            $qty = $item->qty ?? 0;
-            $price = $item->price ?? 0;
-            $line = $qty * $price;
-            $oldTotal += $line;
-            $oldProducts->push((object)[
-                'product_name' => $item->oldProduct->product_name ?? 'Old Product',
-                'qty'          => $qty,
-                'price'        => $price,
-                'total'        => $line,
+
+            $qty = (float) ($item->qty ?? 0);
+
+            $price = (float) ($item->price ?? 0);
+
+            $line = round(
+                $qty * $price,
+                2
+            );
+
+            $oldProducts->push((object) [
+
+                'product_name' => $item->oldProduct->product_name
+                    ?? 'Old Product',
+
+                'qty' => $qty,
+
+                'price' => $price,
+
+                'total' => $line,
             ]);
         }
     }
-    $lastSalesData = Sales::where('customer_id', $sale->customer_id)
-        ->orderBy('sale_date', 'DESC')
-        ->take(10)
-        ->get()
-        ->map(function ($s) use ($sale) {
-            $received = DB::table('sales_received')
-                ->where('sale_id', $s->id)
-                ->sum('amount');
-            $discount = $s->discount_amount ?? 0;
-            $net = ($s->total_amount ?? 0) - $discount;
-            $paid = ($s->paid_amount ?? 0) + $received;
-            return [
-                'invoice' => $s->invoice_no,
-                'date'    => $s->sale_date,
-                'total'   => $net,
-                'paid'    => $paid,
-                'due'     => ($net - $paid),
-                'is_current' => $s->id == $sale->id
-            ];
-        });
 
-    $totalSaleAmount = $lastSalesData->sum('total');
-    $totalSalePaid   = $lastSalesData->sum('paid');
-    $totalSaleDue    = $lastSalesData->sum('due');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Last 10 Sales
+    |--------------------------------------------------------------------------
+    */
+
+    $lastSales = Sales::with([
+        'receivedPayments',
+        'oldProductPurchases.details.oldProduct',
+    ])
+        ->where('customer_id', $sale->customer_id)
+        ->orderBy('sale_date', 'DESC')
+        ->orderBy('id', 'DESC')
+        ->take(10)
+        ->get();
+
+
+    $lastSalesData = $lastSales->map(function ($s) use (
+        $sale,
+        $getOldProductTotal
+    ) {
+
+        // পুরাতন পণ্যের মূল্য
+        $oldProductTotal = $getOldProductTotal($s);
+
+        // Received Payments
+        $received = (float) $s->receivedPayments->sum('amount');
+
+        // Discount
+        $discount = (float) ($s->discount_amount ?? 0);
+
+        // Invoice Net Total
+        $net = round(
+            (float) ($s->total_amount ?? 0) - $discount,
+            2
+        );
+
+        // Sales Paid Amount
+        $salePaid = (float) ($s->paid_amount ?? 0);
+
+        // পুরাতন পণ্যের মূল্য বাদ দিয়ে প্রকৃত পেমেন্ট
+        $actualPaid = max(
+            0,
+            $salePaid - $oldProductTotal
+        );
+
+        // প্রকৃত মোট পরিশোধ
+        $paid = round(
+            $actualPaid + $received,
+            2
+        );
+
+        // Invoice Due
+        $due = round(
+            $net - $paid,
+            2
+        );
+
+        return [
+
+            'invoice' => $s->invoice_no,
+
+            'date' => $s->sale_date,
+
+            'total' => $net,
+
+            'paid' => $paid,
+
+            'due' => $due,
+
+            'is_current' => $s->id == $sale->id,
+        ];
+    });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Last 10 Sales Summary
+    |--------------------------------------------------------------------------
+    | এই তিনটি ভেরিয়েবল শুধু সর্বশেষ ১০টি বিক্রয়ের জন্য।
+    | Customer Total Due-এর সঙ্গে এগুলোর কোনো সম্পর্ক নেই।
+    */
+
+    $totalSaleAmount = round(
+        $lastSalesData->sum('total'),
+        2
+    );
+
+    $totalSalePaid = round(
+        $lastSalesData->sum('paid'),
+        2
+    );
+
+    $totalSaleDue = round(
+        $lastSalesData->sum('due'),
+        2
+    );
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Render PDF View
+    |--------------------------------------------------------------------------
+    */
 
     $html = view('sale.partial_payment_pdf', [
-        'sale'          => $sale,
-        'companyInfo'   => $companyInfo,
-        'discount'      => $discount,
+
+        'sale' => $sale,
+
+        'companyInfo' => $companyInfo,
+
+        'discount' => $discount,
+
         'receivedTotal' => $receivedTotal,
-        'netTotal'      => $netTotal,
-        'totalPaid'     => $totalPaid,
-        'currentDue'    => $currentDue,
-        'previousDue'   => $previousDue,
-        'totalDue'      => $totalDue,
-        'oldProducts'   => $oldProducts,
-        'oldTotal'      => $oldTotal,
+
+        'netTotal' => $netTotal,
+
+        'totalPaid' => $totalPaid,
+
+        'currentDue' => $currentDue,
+
+        'previousDue' => $previousDue,
+
+        'totalDue' => $totalDue,
+
+        // গ্রাহকের প্রকৃত সর্বমোট বাকি
+        'customerTotalDue' => $customerTotalDue,
+
+        'oldProducts' => $oldProducts,
+
+        'oldTotal' => $oldTotal,
+
         'lastSalesData' => $lastSalesData,
+
+        // সর্বশেষ ১০টি বিক্রয়ের হিসাব
         'totalSaleAmount' => $totalSaleAmount,
-        'totalSalePaid'   => $totalSalePaid,
-        'totalSaleDue'    => $totalSaleDue,
+
+        'totalSalePaid' => $totalSalePaid,
+
+        'totalSaleDue' => $totalSaleDue,
+
     ])->render();
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | mPDF Bangla Font Configuration
+    |--------------------------------------------------------------------------
+    */
+
+    $defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
+
+    $fontDirs = $defaultConfig['fontDir'];
+
+    $defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
+
+    $fontData = $defaultFontConfig['fontdata'];
+
+    // mPDF Temporary Directory
+    $tempDir = storage_path('app/mpdf-temp');
+
+    if (!is_dir($tempDir)) {
+        mkdir($tempDir, 0755, true);
+    }
+
     $mpdf = new \Mpdf\Mpdf([
+
         'mode' => 'utf-8',
+
         'format' => 'A4',
+
         'autoScriptToLang' => true,
+
         'autoLangToFont' => true,
+
         'fontDir' => array_merge(
-            (new \Mpdf\Config\ConfigVariables())->getDefaults()['fontDir'],
+            $fontDirs,
             [public_path('fonts')]
         ),
-        'fontdata' => (new \Mpdf\Config\FontVariables())->getDefaults()['fontdata'] + [
+
+        'fontdata' => $fontData + [
+
             'solaimanlipi' => [
                 'R' => 'SolaimanLipi.ttf',
-            ]
+            ],
+
         ],
+
         'default_font' => 'solaimanlipi',
+
         'margin_top' => 10,
+
         'margin_bottom' => 10,
+
         'margin_left' => 10,
+
         'margin_right' => 10,
+
+        'tempDir' => $tempDir,
+
     ]);
 
     $mpdf->WriteHTML($html);
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Return PDF
+    |--------------------------------------------------------------------------
+    */
+
     return response(
-        $mpdf->Output('Partial_Payment_' . $sale->invoice_no . '.pdf', 'S'),
+
+        $mpdf->Output(
+            'Partial_Payment_' . $sale->invoice_no . '.pdf',
+            'S'
+        ),
+
         200,
+
         [
+
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="Partial_Payment_' . $sale->invoice_no . '.pdf"',
+
+            'Content-Disposition' =>
+                'inline; filename="Partial_Payment_' .
+                $sale->invoice_no . '.pdf"',
+
         ]
     );
 }
@@ -1393,13 +2132,26 @@ public function transactionHistory(Request $request)
         ));
     }
 
+
 public function transactionHistoryPdf($customerId)
 {
-    $company = CompanyInfo::getInfo();
-    if (!$company) {
-        $company = DB::table('company_info')->first();
-    }
+    /*
+    |--------------------------------------------------------------------------
+    | Company Information
+    |--------------------------------------------------------------------------
+    | company_info টেবিল থেকে সরাসরি সঠিক কলামগুলো নেওয়া হচ্ছে।
+    */
+
+    $company = DB::table('company_info')->first();
+
     $customer = Customer::findOrFail($customerId);
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sales
+    |--------------------------------------------------------------------------
+    */
+
     $sales = Sales::with([
         'receivedPayments',
     ])
@@ -1407,8 +2159,12 @@ public function transactionHistoryPdf($customerId)
         ->orderBy('sale_date')
         ->orderBy('id')
         ->get();
+
     $rows = [];
+
     foreach ($sales as $sale) {
+
+        // বিক্রয়
         $rows[] = [
             'date'           => $sale->sale_date,
             'sort_order'     => 1,
@@ -1420,7 +2176,10 @@ public function transactionHistoryPdf($customerId)
             'debit'          => (float) ($sale->total_amount ?? 0),
             'credit'         => 0,
         ];
+
+        // প্রাথমিক জমা
         if ((float) ($sale->paid_amount ?? 0) > 0) {
+
             $rows[] = [
                 'date'           => $sale->sale_date,
                 'sort_order'     => 2,
@@ -1433,7 +2192,10 @@ public function transactionHistoryPdf($customerId)
                 'credit'         => (float) $sale->paid_amount,
             ];
         }
+
+        // পরবর্তী জমা
         foreach ($sale->receivedPayments as $payment) {
+
             $rows[] = [
                 'date'           => $payment->received_date,
                 'sort_order'     => 3,
@@ -1447,15 +2209,19 @@ public function transactionHistoryPdf($customerId)
             ];
         }
     }
+
     $transactions = collect($rows)
         ->sortBy(function ($row) {
+
+            $timestamp = $row['date']
+                ? (strtotime($row['date']) ?: 0)
+                : 0;
             return sprintf(
                 '%010d-%02d-%010d',
-                $row['date'] ? (strtotime($row['date']) ?: 0) : 0,
+                $timestamp,
                 $row['sort_order'],
                 $row['sort_id']
             );
-
         })
         ->values();
     $balance = 0;
@@ -1465,20 +2231,18 @@ public function transactionHistoryPdf($customerId)
         $row['balance'] = $balance;
         return $row;
     });
+
     $totalSales = (float) $transactions->sum('debit');
     $totalReceived = (float) $transactions->sum('credit');
     $dueAmount = $totalSales - $totalReceived;
-    $company = CompanyInfo::getInfo();
+
+    $reportGeneratedAt = \Carbon\Carbon::now('Asia/Dhaka')
+        ->format('d-m-Y h:i A');
+
     $tempDir = storage_path('app/mpdf-temp');
     if (!is_dir($tempDir)) {
         mkdir($tempDir, 0755, true);
     }
-    $configVariables = new \Mpdf\Config\ConfigVariables();
-    $fontVariables = new \Mpdf\Config\FontVariables();
-    $defaultConfig = $configVariables->getDefaults();
-    $defaultFontConfig = $fontVariables->getDefaults();
-    $fontDirs = $defaultConfig['fontDir'];
-    $fontData = $defaultFontConfig['fontdata'];
     $fontPath = public_path('fonts');
     $banglaFontPath = $fontPath . '/SolaimanLipi.ttf';
     if (!file_exists($banglaFontPath)) {
@@ -1486,6 +2250,11 @@ public function transactionHistoryPdf($customerId)
             'SolaimanLipi.ttf ফন্ট পাওয়া যায়নি: ' . $banglaFontPath
         );
     }
+
+    $configVariables = new \Mpdf\Config\ConfigVariables();
+    $fontVariables = new \Mpdf\Config\FontVariables();
+    $defaultConfig = $configVariables->getDefaults();
+    $defaultFontConfig = $fontVariables->getDefaults();
     $mpdf = new \Mpdf\Mpdf([
         'mode' => 'utf-8',
         'format' => 'A4',
@@ -1496,30 +2265,44 @@ public function transactionHistoryPdf($customerId)
         'margin_bottom' => 15,
         'tempDir' => $tempDir,
         'fontDir' => array_merge(
-            $fontDirs,
+            $defaultConfig['fontDir'],
             [$fontPath]
         ),
+
         'fontdata' => array_merge(
-            $fontData,
+            $defaultFontConfig['fontdata'],
             [
                 'solaimanlipi' => [
                     'R' => 'SolaimanLipi.ttf',
                     'useOTL' => 0xFF,
-                    'useKashida' => 0,
+                    'useKashida' => 75,
                 ],
             ]
         ),
+
         'default_font' => 'solaimanlipi',
+
         'autoScriptToLang' => true,
+
         'autoLangToFont' => true,
+
         'default_font_size' => 11,
     ]);
+
     $mpdf->SetTitle('Customer Transaction History');
+
     $mpdf->SetAuthor(
-        $company->company_name_bn
-            ?? $company->company_name
+        $company->company_name_bangla
+            ?? $company->company_name_english
             ?? 'NTC Inventory'
     );
+
+    /*
+    |--------------------------------------------------------------------------
+    | Render Blade
+    |--------------------------------------------------------------------------
+    */
+
     $html = view(
         'sale.transaction-history-pdf',
         compact(
@@ -1528,25 +2311,33 @@ public function transactionHistoryPdf($customerId)
             'transactions',
             'totalSales',
             'totalReceived',
-            'dueAmount'
+            'dueAmount',
+            'reportGeneratedAt'
         )
     )->render();
-    $mpdf->WriteHTML(
-        '<meta charset="UTF-8">'
-    );
+
     $mpdf->WriteHTML($html);
+
+    /*
+    |--------------------------------------------------------------------------
+    | PDF Output
+    |--------------------------------------------------------------------------
+    */
+
     $fileName = 'customer-transaction-' . $customer->id . '.pdf';
+
     $pdfContent = $mpdf->Output($fileName, 'S');
-    return response(
-        $pdfContent,
-        200,
-        [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' =>
-                'inline; filename="' . $fileName . '"',
-        ]
-    );
+
+    return response($pdfContent, 200, [
+
+        'Content-Type' => 'application/pdf',
+
+        'Content-Disposition' =>
+            'inline; filename="' . $fileName . '"',
+
+    ]);
 }
+
 
 
 

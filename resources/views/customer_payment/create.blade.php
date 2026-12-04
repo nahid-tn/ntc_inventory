@@ -1,38 +1,55 @@
 <x-app-layout>
-
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800">
-            Customer Payment Receive
+        <h2 class="font-semibold text-xl text-gray-800 leading-tight">
+            {{ __('Receive Customer Payment') }}
         </h2>
     </x-slot>
 
-    <div class="container-fluid py-4">
+    <div class="py-12">
+        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+            <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
+                <div class="p-6 bg-white border-b border-gray-200">
 
-        <div class="card shadow-sm">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4>Receive Customer Payment</h4>
 
-            <div class="card-header bg-primary text-white">
-                <h5 class="mb-0">Receive Payment from Customer</h5>
-            </div>
-
-            <div class="card-body">
-
-                @include('customer_payment.form')
-
-            </div>
-
-        </div>
-
+        <a href="{{ route('customer-payment.index') }}"
+           class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> Back
+        </a>
     </div>
 
-    @include('layouts.footer')
+    <div class="card">
+        <div class="card-header">
+            <strong>New Customer Payment</strong>
+        </div>
 
-    <link rel="stylesheet"
-          href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
+        <div class="card-body">
 
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+            <form action="{{ route('customer-payment.store') }}"
+                  method="POST">
 
-    <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
+                @csrf
 
-    @include('customer_payment.payment-script')
+                @include('customer_payment._form')
+
+                <hr>
+
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i>
+                    Save Payment
+                </button>
+
+                <a href="{{ route('customer-payment.index') }}"
+                   class="btn btn-light">
+                    Cancel
+                </a>
+
+            </form>
+
+        </div>
+    </div>
+
+</div>
 
 </x-app-layout>

@@ -122,8 +122,17 @@ class Sales extends Model
         return $this->hasOne(SaleReplacement::class, 'sale_id');
     }
 
+    public function productReplacements(): HasMany
+    {
+        return $this->hasMany(ProductReplacement::class, 'sale_id')->where('is_active', true);
+    }
+
     public function received_date(): HasOne
     {
         return $this->hasOne(SalesReceived::class, 'sale_id');
+    }
+    public function paymentAllocations()
+    {
+        return $this->hasMany(PaymentAllocation::class, 'sale_id');
     }
 }

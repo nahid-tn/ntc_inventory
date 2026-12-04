@@ -97,14 +97,25 @@
 
                                         <td>{{ $exchange->old_product_name }}</td>
                                         <td>
-                                            {{ number_format($exchange->old_weight_kg, 2) }}
-                                            {{ $exchange->old_unit }}
+                                            @if(in_array((int) $exchange->old_product_id, [1, 2], true))
+                                                {{ number_format((float) $exchange->old_weight_kg, 2) }} KG
+                                            @else
+                                                {{ number_format((float) $exchange->old_qty, 2) }}
+                                                {{ $exchange->old_unit ?: 'PC' }}
+                                            @endif
                                         </td>
+                                        
                                         <td>{{ number_format($exchange->old_total, 2) }}</td>
 
                                         <td>{{ $exchange->exchange_product_name }}</td>
                                         <td>
-                                            {{ number_format($exchange->exchange_weight_kg, 2) }}
+                                            @if(in_array((int) $exchange->exchange_product_id, [1, 2], true))
+                                                {{ number_format((float) $exchange->exchange_weight_kg, 2) }} KG
+                                            @else
+                                                {{ number_format((float) $exchange->exchange_qty, 2) }}
+                                                {{ $exchange->exchange_unit ?: 'PC' }}
+                                            @endif
+                                        </td>
                                             {{ $exchange->exchange_unit }}
                                         </td>
                                         <td>{{ number_format($exchange->exchange_total, 2) }}</td>

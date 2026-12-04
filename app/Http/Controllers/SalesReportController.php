@@ -18,60 +18,39 @@ class SalesReportController extends Controller
     public function index()
     {
         $today = Carbon::today();
-        $newSales = Sales::whereDate('sale_date',$today)->get();
-        $oldSales = OldProductSale::whereDate('sale_date',$today)->get();
-        return view('report.sales_report',[
-            'newSales'=>$newSales,
-            'oldSales'=>$oldSales,
-            'type'=>'daily',
-            'date'=>$today
-        ]);
+        $newSales = Sales::with(['customer', 'details.product', 'productReplacements.oldProduct', 'productReplacements.newProduct'])
+            ->whereDate('sale_date', $today)->get();
+        $oldSales = OldProductSale::with('customer')->whereDate('sale_date', $today)->get();
+        return view('report.sales_report', ['newSales' => $newSales, 'oldSales' => $oldSales, 'type' => 'daily', 'date' => $today]);
     }
 
     public function filter(Request $request)
     {
-
-        $type = $request->type;
-
-        if($type=='daily'){
-
-            $date = $request->date ?? Carbon::today();
-
-            $newSales = Sales::whereDate('sale_date',$date)->get();
-
-            $oldSales = OldProductSale::whereDate('sale_date',$date)->get();
-
-        }
-
-        elseif($type=='monthly'){
-
-            $month = $request->month;
-
-            $newSales = Sales::whereMonth('sale_date',Carbon::parse($month)->month)
-                        ->whereYear('sale_date',Carbon::parse($month)->year)
-                        ->get();
-
-            $oldSales = OldProductSale::whereMonth('sale_date',Carbon::parse($month)->month)
-                        ->whereYear('sale_date',Carbon::parse($month)->year)
-                        ->get();
-
-        }
-
-        elseif($type=='yearly'){
-
-            $year = $request->year;
-
-            $newSales = Sales::whereYear('sale_date',$year)->get();
-
-            $oldSales = OldProductSale::whereYear('sale_date',$year)->get();
-        }
-
-        return view('report.sales_report',[
-            'newSales'=>$newSales,
-            'oldSales'=>$oldSales,
-            'type'=>$type
+        $data = $request->validate([
+            'type' => ['required', 'in:daily,monthly,yearly'],
+            'date' => ['nullable', 'date'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'year' => ['nullable', 'integer', 'digits:4'],
         ]);
-
+        $type = $data['type'];
+        $query = Sales::with(['customer', 'details.product', 'productReplacements.oldProduct', 'productReplacements.newProduct']);
+        $oldQuery = OldProductSale::with('customer');
+        if ($type === 'daily') {
+            $date = $data['date'] ?? Carbon::today()->toDateString();
+            $query->whereDate('sale_date', $date);
+            $oldQuery->whereDate('sale_date', $date);
+        } elseif ($type === 'monthly') {
+            $month = Carbon::createFromFormat('Y-m', $data['month'] ?? Carbon::now()->format('Y-m'));
+            $query->whereYear('sale_date', $month->year)->whereMonth('sale_date', $month->month);
+            $oldQuery->whereYear('sale_date', $month->year)->whereMonth('sale_date', $month->month);
+        } else {
+            $year = $data['year'] ?? Carbon::now()->year;
+            $query->whereYear('sale_date', $year);
+            $oldQuery->whereYear('sale_date', $year);
+        }
+        $newSales = $query->orderBy('sale_date')->get();
+        $oldSales = $oldQuery->orderBy('sale_date')->get();
+        return view('report.sales_report', compact('newSales', 'oldSales', 'type'));
     }
 
     public function dashboard()

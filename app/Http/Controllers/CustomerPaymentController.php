@@ -20,19 +20,15 @@ class CustomerPaymentController extends Controller
         $query = SalesReceived::with([
             'customer',
             'sale',
-            'allocations',
+            'allocations.sale',
         ]);
 
-        /*
-        |--------------------------------------------------------------------------
-        | Search: Customer Name / Mobile Only
-        |--------------------------------------------------------------------------
-        */
+        // Customer Name / Mobile Search
         if ($request->filled('search')) {
             $search = trim($request->search);
 
-            $query->whereHas('customer', function ($customerQuery) use ($search) {
-                $customerQuery->where('customer_name', 'LIKE', "%{$search}%")
+            $query->whereHas('customer', function ($q) use ($search) {
+                $q->where('customer_name', 'LIKE', "%{$search}%")
                     ->orWhere('mobile', 'LIKE', "%{$search}%");
             });
         }
@@ -49,32 +45,17 @@ class CustomerPaymentController extends Controller
             $query->whereDate('received_date', '<=', $request->to_date);
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Payment List
-        |--------------------------------------------------------------------------
-        */
+        // Payment List
         $payments = (clone $query)
             ->latest('received_date')
             ->latest('id')
             ->paginate(20)
             ->withQueryString();
 
-        /*
-        |--------------------------------------------------------------------------
-        | Total Received
-        |--------------------------------------------------------------------------
-        */
+        // Total Received
         $totalReceived = (float) (clone $query)->sum('amount');
 
-        /*
-        |--------------------------------------------------------------------------
-        | Unallocated Customer Advance
-        |--------------------------------------------------------------------------
-        | sale_id NULL হলে সেটি Customer Advance।
-        | Advance-এর কিছু অংশ Invoice-এ বরাদ্দ থাকলে শুধু অবশিষ্ট অংশ গণনা হবে।
-        |--------------------------------------------------------------------------
-        */
+        // Customer Advance Remaining
         $advancePayments = (clone $query)
             ->whereNull('sale_id')
             ->withSum('allocations as allocated_amount', 'amount')
@@ -83,7 +64,10 @@ class CustomerPaymentController extends Controller
         $unallocatedAdvance = $advancePayments->sum(function ($payment) {
             $allocated = (float) ($payment->allocated_amount ?? 0);
 
-            return max(0, (float) $payment->amount - $allocated);
+            return max(0, round(
+                (float) $payment->amount - $allocated,
+                2
+            ));
         });
 
         return view('customer_payment.index', compact(
@@ -105,51 +89,54 @@ class CustomerPaymentController extends Controller
 
     /**
      * Store Payment
+     *
+     * sale_id থাকলে Direct Invoice Payment
+     * sale_id NULL থাকলে Customer Advance
      */
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'customer_id'     => 'required|exists:customers,id',
-            'sale_id'         => 'nullable|exists:sales,id',
-            'amount'          => 'required|numeric|min:0.01',
-            'received_date'   => 'required|date',
+            'customer_id' => 'required|exists:customers,id',
+            'sale_id' => 'nullable|integer|exists:sales,id',
+            'amount' => 'required|numeric|gt:0',
+            'received_date' => 'required|date',
             'received_method' => 'required|in:Cash,Cheque,Bank,Mobile Banking',
-            'tracking_no'     => 'nullable|string|max:255',
+            'tracking_no' => 'nullable|string|max:255',
         ]);
 
         DB::transaction(function () use ($validated) {
 
+            $saleId = $validated['sale_id'] ?? null;
             $sale = null;
 
-            /*
-            |--------------------------------------------------------------------------
-            | Validate Selected Invoice
-            |--------------------------------------------------------------------------
-            */
-            if (!empty($validated['sale_id'])) {
-                $sale = Sales::where('id', $validated['sale_id'])
+            // Validate Invoice
+            if ($saleId) {
+                $sale = Sales::where('id', $saleId)
                     ->where('customer_id', $validated['customer_id'])
                     ->lockForUpdate()
-                    ->firstOrFail();
+                    ->first();
+
+                if (!$sale) {
+                    throw ValidationException::withMessages([
+                        'sale_id' => 'নির্বাচিত Invoice এই Customer-এর নয়।',
+                    ]);
+                }
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | Save Payment
-            |--------------------------------------------------------------------------
-            | sale_id না থাকলে এটি Customer Advance হিসেবে থাকবে।
-            |--------------------------------------------------------------------------
-            */
+            // Create Payment
             SalesReceived::create([
-                'customer_id'     => $validated['customer_id'],
-                'sale_id'         => $validated['sale_id'] ?? null,
-                'received_date'   => $validated['received_date'],
-                'amount'          => $validated['amount'],
+                'customer_id' => $validated['customer_id'],
+                'sale_id' => $saleId,
+                'amount' => $validated['amount'],
+                'received_date' => $validated['received_date'],
                 'received_method' => $validated['received_method'],
-                'payment_type'    => 'Partial Payment',
-                'tracking_no'     => $validated['tracking_no'] ?? null,
+                'payment_type' => $saleId
+                    ? 'Partial Payment'
+                    : 'Customer Advance',
+                'tracking_no' => $validated['tracking_no'] ?? null,
             ]);
 
+            // Only Direct Invoice Payment updates invoice
             if ($sale) {
                 $this->syncSaleDue($sale->id);
             }
@@ -175,6 +162,16 @@ class CustomerPaymentController extends Controller
         return view('customer_payment.edit', compact('payment'));
     }
 
+    public function show($id)
+    {
+        $payment = SalesReceived::with([
+            'customer',
+            'sale',
+            'allocations.sale',
+        ])->findOrFail($id);
+
+        return view('customer_payment.show', compact('payment'));
+    }
 
     /**
      * Update Payment
@@ -182,12 +179,12 @@ class CustomerPaymentController extends Controller
     public function update(Request $request, $id)
     {
         $validated = $request->validate([
-            'customer_id'     => 'required|exists:customers,id',
-            'sale_id'         => 'nullable|exists:sales,id',
-            'amount'          => 'required|numeric|min:0.01',
-            'received_date'   => 'required|date',
+            'customer_id' => 'required|exists:customers,id',
+            'sale_id' => 'nullable|integer|exists:sales,id',
+            'amount' => 'required|numeric|gt:0',
+            'received_date' => 'required|date',
             'received_method' => 'required|in:Cash,Cheque,Bank,Mobile Banking',
-            'tracking_no'     => 'nullable|string|max:255',
+            'tracking_no' => 'nullable|string|max:255',
         ]);
 
         DB::transaction(function () use ($validated, $id) {
@@ -197,89 +194,96 @@ class CustomerPaymentController extends Controller
                 ->findOrFail($id);
 
             $oldSaleId = $payment->sale_id;
+            $newSaleId = $validated['sale_id'] ?? null;
+
+            $allocatedAmount = round(
+                (float) $payment->allocations->sum('amount'),
+                2
+            );
 
             /*
-            |--------------------------------------------------------------------------
-            | Existing Allocation Check
-            |--------------------------------------------------------------------------
-            */
-            $allocatedAmount = (float) $payment->allocations->sum('amount');
-
+             * Allocation থাকা অবস্থায় Amount কমানো যাবে না।
+             */
             if ($allocatedAmount > (float) $validated['amount']) {
                 throw ValidationException::withMessages([
-                    'amount' => 'এই জমার টাকার মধ্যে '
+                    'amount' => 'এই Payment থেকে '
                         . number_format($allocatedAmount, 2)
-                        . ' টাকা ইতোমধ্যে Invoice-এ বরাদ্দ করা আছে। এর চেয়ে কম Amount দেওয়া যাবে না।',
+                        . ' টাকা Invoice-এ বরাদ্দ আছে। '
+                        . 'Amount এর চেয়ে কম করা যাবে না।',
                 ]);
             }
 
             /*
-            |--------------------------------------------------------------------------
-            | Allocation থাকা অবস্থায় Customer পরিবর্তন নিষিদ্ধ
-            |--------------------------------------------------------------------------
-            */
+             * Allocation থাকা অবস্থায় Customer পরিবর্তন করা যাবে না।
+             */
             if (
                 $payment->allocations->isNotEmpty()
                 && (int) $payment->customer_id !== (int) $validated['customer_id']
             ) {
                 throw ValidationException::withMessages([
-                    'customer_id' => 'এই Payment-এর টাকা Invoice-এ বরাদ্দ করা আছে। তাই Customer পরিবর্তন করা যাবে না।',
+                    'customer_id' => 'এই Payment-এর টাকা Invoice-এ বরাদ্দ আছে। '
+                        . 'তাই Customer পরিবর্তন করা যাবে না।',
                 ]);
             }
 
             /*
-            |--------------------------------------------------------------------------
-            | Allocation থাকা অবস্থায় সরাসরি Invoice Link নিষিদ্ধ
-            |--------------------------------------------------------------------------
-            */
+             * Allocation থাকা অবস্থায় সরাসরি Invoice Link করা যাবে না।
+             */
             if (
                 $payment->allocations->isNotEmpty()
-                && !empty($validated['sale_id'])
+                && $newSaleId
             ) {
                 throw ValidationException::withMessages([
-                    'sale_id' => 'এই Payment ইতোমধ্যে এক বা একাধিক Invoice-এ বরাদ্দ করা আছে। সরাসরি অন্য Invoice নির্বাচন করা যাবে না।',
+                    'sale_id' => 'এই Payment ইতোমধ্যে Invoice-এ বরাদ্দ করা আছে। '
+                        . 'সরাসরি অন্য Invoice নির্বাচন করা যাবে না।',
                 ]);
             }
 
             /*
-            |--------------------------------------------------------------------------
-            | Validate New Invoice
-            |--------------------------------------------------------------------------
-            */
+             * Validate New Invoice
+             */
             $newSale = null;
 
-            if (!empty($validated['sale_id'])) {
-                $newSale = Sales::where('id', $validated['sale_id'])
+            if ($newSaleId) {
+                $newSale = Sales::where('id', $newSaleId)
                     ->where('customer_id', $validated['customer_id'])
                     ->lockForUpdate()
-                    ->firstOrFail();
+                    ->first();
+
+                if (!$newSale) {
+                    throw ValidationException::withMessages([
+                        'sale_id' => 'নির্বাচিত Invoice এই Customer-এর নয়।',
+                    ]);
+                }
             }
 
             /*
-            |--------------------------------------------------------------------------
-            | Update Payment
-            |--------------------------------------------------------------------------
-            */
+             * Update Payment
+             */
             $payment->update([
-                'customer_id'     => $validated['customer_id'],
-                'sale_id'         => $validated['sale_id'] ?? null,
-                'received_date'   => $validated['received_date'],
-                'amount'          => $validated['amount'],
+                'customer_id' => $validated['customer_id'],
+                'sale_id' => $newSaleId,
+                'amount' => $validated['amount'],
+                'received_date' => $validated['received_date'],
                 'received_method' => $validated['received_method'],
-                'tracking_no'     => $validated['tracking_no'] ?? null,
+                'payment_type' => $newSaleId
+                    ? 'Partial Payment'
+                    : 'Customer Advance',
+                'tracking_no' => $validated['tracking_no'] ?? null,
             ]);
 
             /*
-            |--------------------------------------------------------------------------
-            | Recalculate Old and New Invoice
-            |--------------------------------------------------------------------------
-            */
+             * Recalculate Old Invoice
+             */
             if ($oldSaleId) {
                 $this->syncSaleDue($oldSaleId);
             }
 
-            if ($newSale && $newSale->id != $oldSaleId) {
-                $this->syncSaleDue($newSale->id);
+            /*
+             * Recalculate New Invoice
+             */
+            if ($newSaleId && (int) $newSaleId !== (int) $oldSaleId) {
+                $this->syncSaleDue($newSaleId);
             }
         });
 
@@ -301,10 +305,8 @@ class CustomerPaymentController extends Controller
                 ->findOrFail($id);
 
             /*
-            |--------------------------------------------------------------------------
-            | Collect Affected Invoice IDs
-            |--------------------------------------------------------------------------
-            */
+             * Collect all affected Invoice IDs.
+             */
             $saleIds = $payment->allocations
                 ->pluck('sale_id')
                 ->filter()
@@ -319,24 +321,18 @@ class CustomerPaymentController extends Controller
             $saleIds = array_unique($saleIds);
 
             /*
-            |--------------------------------------------------------------------------
-            | Delete Allocations
-            |--------------------------------------------------------------------------
-            */
+             * Delete Allocations.
+             */
             $payment->allocations()->delete();
 
             /*
-            |--------------------------------------------------------------------------
-            | Delete Payment
-            |--------------------------------------------------------------------------
-            */
+             * Delete Payment.
+             */
             $payment->delete();
 
             /*
-            |--------------------------------------------------------------------------
-            | Recalculate All Affected Invoices
-            |--------------------------------------------------------------------------
-            */
+             * Recalculate all affected Invoices.
+             */
             foreach ($saleIds as $saleId) {
                 $this->syncSaleDue((int) $saleId);
             }
@@ -345,6 +341,96 @@ class CustomerPaymentController extends Controller
         return redirect()
             ->route('customer-payment.index')
             ->with('success', 'Customer payment deleted successfully.');
+    }
+
+
+    /**
+     * Allocate Customer Advance to Invoice
+     *
+     * এই Method একটি Advance Payment থেকে একটি Invoice-এ
+     * নির্দিষ্ট পরিমাণ টাকা বরাদ্দ করবে।
+     */
+    public function allocateAdvance(Request $request, $paymentId)
+    {
+        $validated = $request->validate([
+            'sale_id' => 'required|exists:sales,id',
+            'amount' => 'required|numeric|gt:0',
+        ]);
+
+        DB::transaction(function () use ($validated, $paymentId) {
+
+            $payment = SalesReceived::whereNull('sale_id')
+                ->lockForUpdate()
+                ->findOrFail($paymentId);
+
+            $sale = Sales::where('id', $validated['sale_id'])
+                ->lockForUpdate()
+                ->findOrFail($validated['sale_id']);
+
+            // Customer Match Check
+            if ((int) $payment->customer_id !== (int) $sale->customer_id) {
+                throw ValidationException::withMessages([
+                    'sale_id' => 'এই Advance অন্য Customer-এর।',
+                ]);
+            }
+
+            // Already Allocated Amount
+            $allocatedAmount = (float) $payment->allocations()
+                ->sum('amount');
+
+            // Remaining Advance
+            $remainingAdvance = round(
+                (float) $payment->amount - $allocatedAmount,
+                2
+            );
+
+            if ((float) $validated['amount'] > $remainingAdvance) {
+                throw ValidationException::withMessages([
+                    'amount' => 'অবশিষ্ট Advance মাত্র '
+                        . number_format($remainingAdvance, 2)
+                        . ' টাকা।',
+                ]);
+            }
+
+            // Create Allocation
+            PaymentAllocation::create([
+                'sales_received_id' => $payment->id,
+                'sale_id' => $sale->id,
+                'amount' => $validated['amount'],
+            ]);
+
+            // Update Invoice
+            $this->syncSaleDue($sale->id);
+        });
+
+        return back()->with(
+            'success',
+            'Customer Advance successfully allocated to Invoice.'
+        );
+    }
+
+
+    /**
+     * Delete One Allocation
+     */
+    public function deleteAllocation($allocationId)
+    {
+        DB::transaction(function () use ($allocationId) {
+
+            $allocation = PaymentAllocation::lockForUpdate()
+                ->findOrFail($allocationId);
+
+            $saleId = $allocation->sale_id;
+
+            $allocation->delete();
+
+            $this->syncSaleDue($saleId);
+        });
+
+        return back()->with(
+            'success',
+            'Invoice allocation removed successfully.'
+        );
     }
 
 
@@ -369,7 +455,7 @@ class CustomerPaymentController extends Controller
         return response()->json(
             $customers->map(function ($customer) {
                 return [
-                    'id'    => $customer->id,
+                    'id' => $customer->id,
                     'label' => $customer->customer_name . ' | ' . $customer->mobile,
                     'value' => $customer->customer_name,
                 ];
@@ -383,7 +469,9 @@ class CustomerPaymentController extends Controller
      */
     public function customerInvoices($customerId)
     {
-        $sales = Sales::where('customer_id', $customerId)
+        $customer = Customer::findOrFail($customerId);
+
+        $sales = Sales::where('customer_id', $customer->id)
             ->orderByDesc('sale_date')
             ->orderByDesc('id')
             ->get();
@@ -391,18 +479,17 @@ class CustomerPaymentController extends Controller
         $results = $sales->map(function ($sale) {
 
             $paid = $this->getSalePaidAmount($sale->id);
-
             $total = (float) $sale->total_amount;
 
             return [
-                'id'           => $sale->id,
-                'invoice_no'   => $sale->invoice_no,
-                'date'         => $sale->sale_date
-                    ? $sale->sale_date->format('d-m-Y')
+                'id' => $sale->id,
+                'invoice_no' => $sale->invoice_no,
+                'date' => $sale->sale_date
+                    ? \Illuminate\Support\Carbon::parse($sale->sale_date)->format('d-m-Y')
                     : '',
                 'total_amount' => $total,
-                'paid_amount'  => $paid,
-                'due_amount'   => max(0, round($total - $paid, 2)),
+                'paid_amount' => $paid,
+                'due_amount' => round($total - $paid, 2),
             ];
         });
 
@@ -419,21 +506,13 @@ class CustomerPaymentController extends Controller
 
         $paid = $this->getSalePaidAmount($sale->id);
 
-        /*
-        |--------------------------------------------------------------------------
-        | Direct Payments Without Allocation
-        |--------------------------------------------------------------------------
-        */
+        // Direct Invoice Payments
         $directPayments = SalesReceived::where('sale_id', $sale->id)
             ->whereDoesntHave('allocations')
             ->orderBy('received_date')
             ->get();
 
-        /*
-        |--------------------------------------------------------------------------
-        | Payments Allocated From Customer Advance
-        |--------------------------------------------------------------------------
-        */
+        // Advance Allocations
         $allocatedPayments = PaymentAllocation::with('payment')
             ->where('sale_id', $sale->id)
             ->get()
@@ -445,10 +524,14 @@ class CustomerPaymentController extends Controller
 
         foreach ($directPayments as $payment) {
             $paymentDetails->push([
-                'date'   => $payment->received_date?->format('d-m-Y'),
+                'sort_date' => $payment->received_date,
+                'date' => $payment->received_date
+                    ? \Illuminate\Support\Carbon::parse($payment->received_date)->format('d-m-Y')
+                    : '',
                 'amount' => (float) $payment->amount,
                 'method' => $payment->received_method,
-                'track'  => $payment->tracking_no,
+                'track' => $payment->tracking_no,
+                'type' => 'Direct Payment',
             ]);
         }
 
@@ -456,27 +539,39 @@ class CustomerPaymentController extends Controller
             $payment = $allocation->payment;
 
             $paymentDetails->push([
-                'date'   => $payment->received_date?->format('d-m-Y'),
+                'sort_date' => $payment->received_date,
+                'date' => $payment->received_date
+                    ? \Illuminate\Support\Carbon::parse($payment->received_date)->format('d-m-Y')
+                    : '',
                 'amount' => (float) $allocation->amount,
                 'method' => $payment->received_method,
-                'track'  => $payment->tracking_no,
+                'track' => $payment->tracking_no,
+                'type' => 'Advance Allocation',
             ]);
         }
 
+        $paymentDetails = $paymentDetails
+            ->sortBy('sort_date')
+            ->values()
+            ->map(function ($item) {
+                unset($item['sort_date']);
+                return $item;
+            });
+
         return response()->json([
-            'id'           => $sale->id,
-            'invoice_no'   => $sale->invoice_no,
-            'date'         => $sale->sale_date?->format('d-m-Y'),
-            'customer'     => $sale->customer->customer_name ?? '',
+            'id' => $sale->id,
+            'invoice_no' => $sale->invoice_no,
+            'date' => $sale->sale_date
+                ? \Illuminate\Support\Carbon::parse($sale->sale_date)->format('d-m-Y')
+                : '',
+            'customer' => $sale->customer->customer_name ?? '',
             'total_amount' => (float) $sale->total_amount,
-            'paid_amount'  => $paid,
-            'due_amount'   => max(
-                0,
-                round((float) $sale->total_amount - $paid, 2)
+            'paid_amount' => $paid,
+            'due_amount' => round(
+                (float) $sale->total_amount - $paid,
+                2
             ),
-            'payments'     => $paymentDetails
-                ->sortBy('date')
-                ->values(),
+            'payments' => $paymentDetails,
         ]);
     }
 
@@ -484,9 +579,8 @@ class CustomerPaymentController extends Controller
     /**
      * Calculate Total Paid Against One Invoice
      *
-     * 1. PaymentAllocation-এর বরাদ্দ টাকা গণনা হবে।
-     * 2. যেসব সরাসরি Payment-এর Allocation নেই, সেগুলো গণনা হবে।
-     * 3. একই Payment দুইবার গণনা হবে না।
+     * Direct Payment + Advance Allocation
+     * একই Payment যেন দুইবার গণনা না হয়।
      */
     private function getSalePaidAmount(int $saleId): float
     {
@@ -503,6 +597,8 @@ class CustomerPaymentController extends Controller
 
     /**
      * Recalculate Sale Paid and Due
+     *
+     * Negative Due allowed.
      */
     private function syncSaleDue(int $saleId): void
     {
@@ -513,28 +609,22 @@ class CustomerPaymentController extends Controller
         }
 
         $totalAmount = (float) $sale->total_amount;
-
         $totalReceived = $this->getSalePaidAmount($saleId);
 
-        $due = max(0, round($totalAmount - $totalReceived, 2));
+        $due = round($totalAmount - $totalReceived, 2);
 
         $sale->update([
             'paid_amount' => $totalReceived,
-            'due_amount'  => $due,
+            'due_amount' => $due,
             'received_type' => $totalReceived >= $totalAmount
                 ? 'Full'
                 : ($totalReceived > 0 ? 'Partial Payment' : null),
         ]);
 
         /*
-        |--------------------------------------------------------------------------
-        | Update Payment Type For Direct Payments Only
-        |--------------------------------------------------------------------------
-        | Allocation-যুক্ত একটি Payment একাধিক Invoice-এ ভাগ হতে পারে।
-        | তাই সেই Payment-এর payment_type-কে একটি Invoice-এর ভিত্তিতে পরিবর্তন
-        | করা হবে না।
-        |--------------------------------------------------------------------------
-        */
+         * Direct Payments Only.
+         * Advance Payment-এর payment_type পরিবর্তন হবে না।
+         */
         SalesReceived::where('sale_id', $saleId)
             ->whereDoesntHave('allocations')
             ->update([
@@ -547,8 +637,6 @@ class CustomerPaymentController extends Controller
 
     /**
      * Customer Name / Mobile Search Autocomplete
-     *
-     * Invoice Number, Tracking Number দিয়ে Search হবে না।
      */
     public function searchAutocomplete(Request $request)
     {

@@ -18,6 +18,7 @@ class Purchase extends Model
         'subtotal',
         'tax_percentage',
         'tax_amount',
+        'discount_amount',
         'shipping_amount',
         'total_amount',
         'payment_method',

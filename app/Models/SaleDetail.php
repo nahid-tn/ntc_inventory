@@ -33,6 +33,11 @@ class SaleDetail extends Model
         return $this->belongsTo(Product::class, 'product_id');
     }
 
+    public function replacements()
+    {
+        return $this->hasMany(ProductReplacement::class, 'sale_detail_id')->where('is_active', true);
+    }
+
     public function sale(): BelongsTo
     {
         return $this->belongsTo(Sales::class, 'sale_id');

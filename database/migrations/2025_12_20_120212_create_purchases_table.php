@@ -21,6 +21,7 @@ return new class extends Migration
         $table->decimal('subtotal', 12, 2);
         $table->decimal('tax_percentage', 5, 2)->nullable();
         $table->decimal('tax_amount', 12, 2)->default(0);
+        $table->decimal('discount_amount', 12, 2)->default(0);
         $table->decimal('shipping_amount', 12, 2)->default(0);
         $table->decimal('total_amount', 12, 2);
         $table->string('payment_method');

@@ -124,22 +124,51 @@
                 </tr>
             @endforeach
 
+            
             @foreach($oldProducts as $item)
-                @php $productTotal += $item->total; @endphp <!-- ⭐ পুরাতন পণ্যের টোটাল -->
+
+                @php
+                    // পুরাতন পণ্যের মূল্য চালানের Total থেকে বাদ যাবে
+                    $productTotal -= (float) $item->total;
+                @endphp
+
                 <tr>
-                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;">{{ $bn($sl++, 0) }}</td>
-                    <td style="border:1px solid #999; padding:2px 5px; font-size:14px; line-height:1.15;">{{ $item->product_name }} (পুরাতন)</td>
-                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">{{ $bn($item->qty) }}</td>
-                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;">-</td>
-                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">{{ $bn($item->price) }}</td>
-                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">(-) {{ $bn($item->total) }}</td>
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;">
+                        {{ $bn($sl++, 0) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; font-size:14px; line-height:1.15;">
+                        {{ $item->product_name }} (পুরাতন)
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">
+                        {{ $bn($item->qty) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;">
+                        -
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">
+                        {{ $bn($item->price) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">
+                        (-) {{ $bn($item->total) }}
+                    </td>
                 </tr>
+
             @endforeach
 
-            <!-- ⭐ মোট যোগফল এখানে দেখানো হচ্ছে -->
+            <!-- মোট যোগফল -->
             <tr style="font-weight:bold; background-color:#e9ecef;">
-                <td colspan="5" style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">সর্বমোট:</td>
-                <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">{{ $bn($productTotal) }}</td>
+                <td colspan="5" style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                    সর্বমোট:
+                </td>
+
+                <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                    {{ $bn($productTotal) }}
+                </td>
             </tr>
         </tbody>
     </table>

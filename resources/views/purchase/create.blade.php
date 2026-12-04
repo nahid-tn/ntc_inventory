@@ -1,352 +1,652 @@
+
 <x-app-layout>
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-            {{ __('Create Purchase') }}
-        </h2>
+        <div>
+            <h1 class="font-semibold text-2xl text-white leading-tight">
+                {{ __('Create Purchase') }}
+            </h1>
+        </div>
     </x-slot>
 
-    <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg">
-                <div class="p-6 text-gray-900 dark:text-gray-100">
+    <style>
+        .purchase-wrap { padding: 22px 12px; }
+        .purchase-card {
+            max-width: 1240px; margin: auto; background: #fff;
+            border: 1px solid #e5e7eb; border-radius: 14px;
+            padding: 24px; box-shadow: 0 5px 20px rgba(0,0,0,.05);
+        }
+        .purchase-card h3 { font-size: 1.1rem; font-weight: 700; margin: 20px 0 12px; }
+        .form-group { margin-bottom: 14px; }
+        .table-wrap { overflow-x: auto; }
+        #product_table { min-width: 900px; }
+        #product_table td, #product_table th { vertical-align: middle; }
+        .stock-info { display: block; font-size: 12px; color: #64748b; margin-top: 4px; }
+        .action-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+        .new-product-option { color: #087443; font-weight: 700; }
+        .ui-autocomplete { z-index: 99999 !important; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
+        .discount-field { background: #fff7ed; }
+        .total-field { background: #f0fdf4; font-weight: 700; }
+        @media(max-width:767px) { .purchase-card { padding: 14px; } }
+    </style>
 
-                    {{-- Success message --}}
-                    @if(session('success'))
-                        <div class="alert alert-success">{{ session('success') }}</div>
-                    @endif
+    <div class="purchase-wrap">
+        <div class="purchase-card">
 
-                    {{-- Validation errors --}}
-                    @if ($errors->any())
-                        <div class="alert alert-danger">
-                            <ul>
-                                @foreach ($errors->all() as $error)
-                                    <li>{{ $error }}</li>
-                                @endforeach
-                            </ul>
-                        </div>
-                    @endif
+            <h1 class="text-2xl font-bold mb-2">Create Purchase</h1>
+            {{-- <p class="text-sm text-gray-500 mb-4">নতুন Purchase Invoice তৈরি করুন।</p> --}}
 
-                    <form action="{{ route('purchase.create') }}" method="post" enctype="multipart/form-data">
-                        @csrf
-                        {{-- Invoice & Date --}}
-                        <div class="row">
-                        
-                            <div class="form-group col-md-3">
-                                <label>Invoice No</label>
-                                <input type="text" name="invoice_no" class="form-control" placeholder="Leave blank for auto">
-                                <small class="text-muted">If empty, invoice will be auto-generated</small>
-                            </div>
-                            <div class="form-group col-md-3">
-                                <label>Purchase Date<span class="text-danger">*</span></label>
-                                <input type="date" class="form-control" name="date" required>
-                            </div>
-                        </div>
+            @if(session('success'))
+                <div class="alert alert-success">{{ session('success') }}</div>
+            @endif
 
-                        {{-- Supplier --}}
-                        <div class="form-group mb-3">
-                            <label>Supplier<span class="text-danger">*</span></label>
-                            <input type="text" id="supplier_search" class="form-control" placeholder="Search Supplier...">
-                            <input type="hidden" name="supplier_id" id="supplier_id">
-                            <small id="supplier_info"></small>
-                        </div>
-                        {{-- Purchase Challan Attachment --}}
-                        <div class="card mb-4">
-                            <div class="card-header">
-                                <h5 class="mb-0">Purchase Challan / চালানের কপি</h5>
-                            </div>
-                            <div class="card-body">
-                                <div class="form-group">
-                                    <label for="challan_file">চালানের কপি সংযুক্ত করুন</label>
-                                    <input type="file"
-                                           name="challan_file"
-                                           id="challan_file"
-                                           class="form-control"
-                                           accept=".pdf,.jpg,.jpeg,.png">
-                                    <small class="text-muted">
-                                        PDF, JPG, JPEG অথবা PNG ফাইল। সর্বোচ্চ 5 MB।
-                                    </small>
-                                </div>
-                                <div id="challan_preview" class="mt-3"></div>
-                            </div>
-                        </div>
-
-                        <hr>
-                        <h3 class="text-center mb-3">Product Details</h3>
-                        {{-- Product table --}}
-                        <table class="table table-bordered" id="product_table">
-                            <thead>
-                                <tr class="text-center">
-                                    <th width="40%">Product</th>
-                                    <th width="15%">Qty</th>
-                                    <th width="10%">Unit</th>
-                                    <th width="15%">Unit Price</th>
-                                    <th width="15%">Total</th>
-                                    <th width="15%">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    <td>
-                                        <input type="text" name="products[0][name]" class="form-control product_search" placeholder="Search product">
-                                        <input type="hidden" name="products[0][product_id]" class="product_id">
-                                        <small class="text-muted stock_info"></small>
-                                    </td>
-                                    <td><input type="number" name="products[0][qty]" class="form-control qty" value="1" step="0.001"></td>
-                                    <td>
-                                        <select name="products[0][unit]" class="form-control unit" required>
-                                            <option value="">-- Select Unit --</option>
-                                            @foreach($units as $unit)
-                                                <option value="{{ $unit->ShortName }}">
-                                                    {{ $unit->ShortName }}
-                                                </option>
-                                            @endforeach
-                                        </select>
-                                    </td>
-                                    <td><input type="number" name="products[0][price]" class="form-control price" value="0" step="0.01"></td>
-                                    <td><input type="text" class="form-control row_total" value="0" readonly></td>
-                                    <td>   
-                                        <button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this)">Remove</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                            <button type="button" class="btn btn-success" onclick="addRow()"> Add More</button>
-
-                        {{-- Tax, Shipping, Total --}}
-                        <div class="form-row mb-3">
-                            <div class="form-group col-md-4">
-                                <label>Tax %</label>
-                                <input type="text" class="form-control" name="tax_percentage" value="0">
-                            </div>
-                            <div class="form-group col-md-4">
-                                <label>Tax Amount</label>
-                                <input type="text" class="form-control" name="tax_amount" id="tax_amount" value="0" readonly>
-                            </div>
-                            <div class="form-group col-md-4">
-                                <label>Shipping</label>
-                                <input type="text" class="form-control" name="shipping_amount" id="shipping_amount" value="0">
-                            </div>
-                        </div>
-                        <div class="form-row mb-3">
-                            <div class="form-group col-md-4">
-                                <label>Total Amount</label>
-                                <input type="text" class="form-control" name="total_amount" id="total_amount" value="0" readonly>
-                            </div>
-                            <div class="form-group col-md-4">
-                                <label>Paid Amount<span class="text-danger">*</span></label>
-                                <input type="text" class="form-control" name="paid_amount" id="paid_amount" value="0" required>
-                            </div>
-                            <div class="form-group col-md-4">
-                                <label>Due Amount</label>
-                                <input type="text" class="form-control" name="due_amount" id="due_amount" value="0" readonly>
-                            </div>
-                        </div>
-                        {{-- Payment Method --}}
-                        <div class="form-group mb-3">
-                            <label>Payment Method<span class="text-danger">*</span></label>
-                            <select name="payment_method" class="form-control" required>
-                                <option value="">-- Select Method --</option>
-                                <option value="cash">Cash</option>
-                                <option value="bank">Bank</option>
-                                <option value="mobile">Mobile Banking</option>
-                                <option value="cheque">Cheque</option>
-                            </select>
-                        </div>
-                        <button type="submit" class="btn btn-primary">Submit Purchase</button> | <button type="button" class="btn btn-secondary" onclick="history.back()"> ← Back </button>
-                    </form>
+            @if($errors->any())
+                <div class="alert alert-danger">
+                    <ul class="mb-0">
+                        @foreach($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
                 </div>
-            </div>
+            @endif
+
+            <form action="{{ route('purchase.store') }}"
+                  method="POST"
+                  enctype="multipart/form-data"
+                  id="purchaseCreateForm">
+                @csrf
+
+                {{-- Invoice Information --}}
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <label for="invoice_no">Invoice No</label>
+                        <input type="text" name="invoice_no" id="invoice_no"
+                               class="form-control"
+                               value="{{ old('invoice_no') }}"
+                               placeholder="Auto generate if empty">
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="date">Purchase Date <span class="text-danger">*</span></label>
+                        <input type="date" name="date" id="date"
+                               class="form-control"
+                               value="{{ old('date', date('Y-m-d')) }}" required>
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="purchase_order_no">Purchase Order No</label>
+                        <input type="text" name="purchase_order_no"
+                               id="purchase_order_no" class="form-control"
+                               value="{{ old('purchase_order_no') }}">
+                    </div>
+                </div>
+
+                {{-- Supplier and Payment Method --}}
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <label for="supplier_search">
+                            Supplier <span class="text-danger">*</span>
+                        </label>
+
+                        <input type="text" id="supplier_search"
+                               class="form-control"
+                               placeholder="Search supplier..."
+                               autocomplete="off"
+                               value="{{ old('supplier_name') }}" required>
+
+                        <input type="hidden" name="supplier_id"
+                               id="supplier_id" value="{{ old('supplier_id') }}">
+
+                        <small id="supplier_info" class="text-muted"></small>
+                    </div>
+
+                    <div class="form-group col-md-6">
+                        <label for="payment_method">
+                            Payment Method <span class="text-danger">*</span>
+                        </label>
+
+                        <select name="payment_method" id="payment_method"
+                                class="form-control" required>
+                            <option value="">-- Select Method --</option>
+                            @foreach(['cash'=>'Cash','bank'=>'Bank','mobile'=>'Mobile Banking','cheque'=>'Cheque'] as $value=>$label)
+                                <option value="{{ $value }}"
+                                    {{ old('payment_method') == $value ? 'selected' : '' }}>
+                                    {{ $label }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                {{-- Challan --}}
+                <div class="form-group">
+                    <label for="challan_file">Purchase Challan (PDF/Image)</label>
+                    <input type="file" name="challan_file" id="challan_file"
+                           class="form-control" accept=".pdf,.jpg,.jpeg,.png">
+                    <small class="text-muted">সর্বোচ্চ ৫ MB</small>
+                </div>
+
+                <hr>
+
+                <h3>Product Details</h3>
+
+                <div class="table-wrap">
+                    <table class="table table-bordered" id="product_table">
+                        <thead>
+                            <tr class="text-center">
+                                <th style="min-width:280px">Product</th>
+                                <th style="min-width:100px">Qty</th>
+                                <th style="min-width:110px">Unit</th>
+                                <th style="min-width:130px">Unit Price</th>
+                                <th style="min-width:130px">Total</th>
+                                <th style="min-width:90px">Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            <tr>
+                                <td>
+                                    <input type="text"
+                                           name="products[0][name]"
+                                           class="form-control product_search"
+                                           placeholder="Search or type product name..."
+                                           autocomplete="off" required>
+
+                                    <input type="hidden"
+                                           name="products[0][product_id]"
+                                           class="product_id">
+
+                                    <input type="hidden"
+                                           name="products[0][is_others]"
+                                           class="is_others" value="0">
+
+                                    <small class="stock-info"></small>
+                                </td>
+
+                                <td>
+                                    <input type="number" name="products[0][qty]"
+                                           class="form-control qty"
+                                           value="1" min="0.001"
+                                           step="0.001" required>
+                                </td>
+
+                                <td>
+                                    <select name="products[0][unit]"
+                                            class="form-control unit" required>
+                                        <option value="">-- Select Unit --</option>
+                                        @foreach($units as $unit)
+                                            <option value="{{ $unit->ShortName }}">
+                                                {{ $unit->ShortName }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </td>
+
+                                <td>
+                                    <input type="number" name="products[0][price]"
+                                           class="form-control price"
+                                           value="0" min="0"
+                                           step="0.00001" required>
+                                </td>
+
+                                <td>
+                                    <input type="text" class="form-control row_total"
+                                           value="0.00" readonly>
+                                </td>
+
+                                <td class="text-center">
+                                    <button type="button"
+                                            class="btn btn-danger btn-sm remove-row">
+                                        Remove
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <button type="button" class="btn btn-success btn-sm mt-2"
+                        id="addRowBtn">
+                    ＋ Add Product
+                </button>
+
+                <h3>Calculation & Payment</h3>
+
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <label for="subtotal_display">Subtotal</label>
+                        <input type="number" id="subtotal_display"
+                               class="form-control" value="0.00" readonly>
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="tax_percentage">Tax (%)</label>
+                        <input type="number" name="tax_percentage"
+                               id="tax_percentage" class="form-control"
+                               value="{{ old('tax_percentage', 0) }}"
+                               min="0" step="0.01">
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="tax_amount">Tax Amount</label>
+                        <input type="number" name="tax_amount"
+                               id="tax_amount" class="form-control"
+                               value="0.00" readonly>
+                    </div>
+                </div>
+
+                {{-- Discount --}}
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <label for="discount_amount">
+                            Discount Amount (টাকা)
+                        </label>
+
+                        <input type="number"
+                               name="discount_amount"
+                               id="discount_amount"
+                               class="form-control discount-field"
+                               value="{{ old('discount_amount', 0) }}"
+                               min="0" step="0.01">
+
+                        <small class="text-success">
+                            Purchase Invoice Discount
+                        </small>
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="shipping_amount">Shipping Amount</label>
+                        <input type="number" name="shipping_amount"
+                               id="shipping_amount" class="form-control"
+                               value="{{ old('shipping_amount', 0) }}"
+                               min="0" step="0.01">
+                        <small class="text-muted">Shipping আলাদা হিসাব হবে</small>
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="total_amount">Total Amount</label>
+                        <input type="number" name="total_amount"
+                               id="total_amount" class="form-control total-field"
+                               value="0.00" readonly>
+                        <small class="text-muted">
+                            Subtotal + Tax - Discount
+                        </small>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <label for="paid_amount">Paid Amount</label>
+                        <input type="number" name="paid_amount"
+                               id="paid_amount" class="form-control"
+                               value="{{ old('paid_amount', 0) }}"
+                               min="0" step="0.01">
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="due_amount">Due Amount</label>
+                        <input type="number" id="due_amount"
+                               class="form-control" value="0.00" readonly>
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="BankName">Bank Name</label>
+                        <input type="text" name="BankName" id="BankName"
+                               class="form-control" value="{{ old('BankName') }}">
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <label for="account_number">Account Number</label>
+                        <input type="text" name="account_number"
+                               id="account_number" class="form-control"
+                               value="{{ old('account_number') }}">
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="cheque_number">Cheque Number</label>
+                        <input type="text" name="cheque_number"
+                               id="cheque_number" class="form-control"
+                               value="{{ old('cheque_number') }}">
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <label for="transaction_number">Transaction Number</label>
+                        <input type="text" name="transaction_number"
+                               id="transaction_number" class="form-control"
+                               value="{{ old('transaction_number') }}">
+                    </div>
+                </div>
+
+                <div class="action-row">
+                    <button type="button" class="btn btn-secondary"
+                            onclick="history.back()">
+                        ← Back
+                    </button>
+
+                    <button type="submit" class="btn btn-primary">
+                        Save Purchase
+                    </button>
+                </div>
+            </form>
         </div>
-        <br>
-        <span> @include('layouts.footer')</span>
     </div>
-</x-app-layout>
 
-{{-- JS --}}
-<script>
-let rowIndex = 1;
+    @include('layouts.footer')
 
-// Add new row
-function addRow() {
-    let tbody = document.querySelector('#product_table tbody');
-    let row = tbody.insertRow();
-    row.innerHTML = `
-<td>
-    <input type="text" name="products[${rowIndex}][name]" class="form-control product_search" placeholder="Search product">
-    <input type="hidden" name="products[${rowIndex}][product_id]" class="product_id">
-    <small class="text-muted stock_info"></small>
-</td>
-<td><input type="number" name="products[${rowIndex}][qty]" class="form-control qty" value="1" step="0.01"></td>
-<td>
-    <select name="products[${rowIndex}][unit]" class="form-control unit" required>
-        <option value="">-- Select Unit --</option>
-        @foreach($units as $unit)
-            <option value="{{ $unit->ShortName }}">{{ $unit->ShortName }}</option>
-        @endforeach
-    </select>
-</td>
-<td><input type="number" name="products[${rowIndex}][price]" class="form-control price" value="0" step="0.01"></td>
-<td><input type="text" class="form-control row_total" readonly></td>
-<td>
-    <button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this)">Remove</button>
-</td>`;
-    rowIndex++;
-}
+    <script>
+    (function () {
+        'use strict';
 
-// Remove row
-function removeRow(btn) {
-    btn.closest('tr').remove();
-    calculateGrandTotal();
-}
+        const form = document.getElementById('purchaseCreateForm');
+        const tbody = document.querySelector('#product_table tbody');
+        let rowIndex = 1;
 
-// Calculate totals
-function calculateGrandTotal() {
-    let subtotal = 0;
-    document.querySelectorAll('.row_total').forEach(el => {
-        subtotal += parseFloat(el.value) || 0;
-    });
+        const units = @json($units->map(fn($u) => $u->ShortName)->values());
 
-    let taxPercent = parseFloat(document.querySelector('[name="tax_percentage"]').value) || 0;
-    let taxAmount = (subtotal * taxPercent) / 100;
-    document.getElementById('tax_amount').value = taxAmount.toFixed(2);
-
-    let shipping = parseFloat(document.getElementById('shipping_amount').value) || 0;
-    // let total = subtotal + taxAmount + shipping;
-    let total = subtotal + taxAmount;
-    document.getElementById('total_amount').value = total.toFixed(2);
-
-    calculateDue();
-}
-
-// Calculate due
-function calculateDue() {
-    let total = parseFloat(document.getElementById('total_amount').value) || 0;
-    let paid  = parseFloat(document.getElementById('paid_amount').value) || 0;
-    if (paid > total) paid = total;
-    document.getElementById('paid_amount').value = paid;
-    document.getElementById('due_amount').value = (total - paid).toFixed(2);
-}
-
-// Events
-document.addEventListener('input', function(e){
-    if(e.target.classList.contains('qty') || e.target.classList.contains('price')) {
-        let row = e.target.closest('tr');
-        let qty = parseFloat(row.querySelector('.qty').value) || 0;
-        let price = parseFloat(row.querySelector('.price').value) || 0;
-        row.querySelector('.row_total').value = (qty * price).toFixed(2);
-        calculateGrandTotal();
-    }
-});
-
-document.getElementById('paid_amount').addEventListener('input', calculateDue);
-document.getElementById('shipping_amount').addEventListener('input', calculateGrandTotal);
-document.querySelector('[name="tax_percentage"]').addEventListener('input', calculateGrandTotal);
-
-// Supplier autocomplete
-$(document).ready(function() {
-    $('#supplier_search').autocomplete({
-        source: '/supplier-autocomplete',
-        minLength: 1,
-        select: function(event, ui) {
-            $('#supplier_search').val(ui.item.value);
-            $('#supplier_id').val(ui.item.id);
-            $('#supplier_info').text('Mobile: ' + (ui.item.mobile ?? 'N/A'));
-            return false;
+        function num(value) {
+            const n = parseFloat(String(value ?? '').replace(/,/g, ''));
+            return Number.isFinite(n) ? n : 0;
         }
-    });
 
-    $('#supplier_search').on('blur', function() {
-        if(!$('#supplier_id').val()) {
-            $(this).val('');
-            $('#supplier_info').text('');
+        function esc(value) {
+            return String(value ?? '').replace(/[&<>"']/g, c => ({
+                '&':'&amp;',
+                '<':'&lt;',
+                '>':'&gt;',
+                '"':'&quot;',
+                "'":'&#039;'
+            })[c]);
         }
-    });
 
-    // Product autocomplete
-    $(document).on('focus', '.product_search', function () {
-        $(this).autocomplete({
-            source: '/product-autocomplete',
-            minLength: 1,
-            select: function(event, ui) {
-                let row = $(this).closest('tr');
-                row.find('.product_id').val(ui.item.id); // ✅ hidden input set
-                $(this).val(ui.item.value);             // product name দেখাবে
-                row.find('.stock_info').text('Stock: ' + (ui.item.stock ?? 0));
-                calculateGrandTotal();
-                return false;
-            }
-        });
-    });
-});
+        function calculate() {
+            let subtotal = 0;
 
-// Final submit validation
-            document.querySelector('form').addEventListener('submit', function(e){
-                let valid = true;
-                document.querySelectorAll('.product_id').forEach(function(input){
-                    if(!input.value){
-                        alert('Please select product from list');
-                        input.focus();
-                        valid = false;
-                        e.preventDefault();
-                        return false;
-                    }
-                });
+            tbody.querySelectorAll('tr').forEach(row => {
+                const qty = num(row.querySelector('.qty').value);
+                const price = num(row.querySelector('.price').value);
+                const rowTotal = qty * price;
+
+                row.querySelector('.row_total').value = rowTotal.toFixed(2);
+                subtotal += rowTotal;
             });
 
-document.addEventListener('DOMContentLoaded', function () {
-        const invoiceInput = document.querySelector('[name="invoice_no"]');
+            const taxPercentage = Math.max(
+                0, num(document.getElementById('tax_percentage').value)
+            );
 
-        invoiceInput.addEventListener('blur', function () {
-            if (!this.value.trim()) {
-                this.placeholder = 'Auto: INV-XXXXXX';
+            const tax = subtotal * taxPercentage / 100;
+            const discountInput = document.getElementById('discount_amount');
+
+            // Discount কখনো Subtotal + Tax-এর বেশি হবে না
+            const maxDiscount = subtotal + tax;
+            let discount = Math.max(0, num(discountInput.value));
+
+            if (discount > maxDiscount) {
+                discount = maxDiscount;
+                discountInput.value = discount.toFixed(2);
+            }
+
+            const total = Math.max(0, subtotal + tax - discount);
+            const paid = Math.max(0, num(document.getElementById('paid_amount').value));
+            const due = total - paid;
+
+            document.getElementById('subtotal_display').value = subtotal.toFixed(2);
+            document.getElementById('tax_amount').value = tax.toFixed(2);
+            document.getElementById('total_amount').value = total.toFixed(2);
+            document.getElementById('due_amount').value = due.toFixed(2);
+        }
+
+        function initProductAutocomplete(input) {
+            if (!window.jQuery || !jQuery.fn.autocomplete || input.dataset.ready === '1') {
+                return;
+            }
+
+            input.dataset.ready = '1';
+
+            jQuery(input).autocomplete({
+                minLength: 1,
+                delay: 250,
+
+                source: function (request, response) {
+                    jQuery.getJSON('/product-autocomplete', {
+                        term: request.term
+                    })
+                    .done(function (items) {
+                        const list = Array.isArray(items) ? items : [];
+
+                        const exactExists = list.some(item =>
+                            String(item.value || item.label || '').trim().toLowerCase()
+                            === request.term.trim().toLowerCase()
+                        );
+
+                        if (!exactExists && request.term.trim() !== '') {
+                            list.push({
+                                id: null,
+                                label: '➕ নতুন পণ্য হিসেবে যোগ করুন: ' + request.term,
+                                value: request.term,
+                                is_new_option: true
+                            });
+                        }
+
+                        response(list);
+                    })
+                    .fail(function () {
+                        response([{
+                            id: null,
+                            label: '➕ নতুন পণ্য হিসেবে যোগ করুন: ' + request.term,
+                            value: request.term,
+                            is_new_option: true
+                        }]);
+                    });
+                },
+
+                focus: function () {
+                    return false;
+                },
+
+                select: function (event, ui) {
+                    const row = input.closest('tr');
+                    const id = row.querySelector('.product_id');
+                    const isOthers = row.querySelector('.is_others');
+                    const stock = row.querySelector('.stock-info');
+                    const price = row.querySelector('.price');
+
+                    input.value = ui.item.value || ui.item.label;
+
+                    if (ui.item.is_new_option) {
+                        id.value = '';
+                        isOthers.value = '1';
+                        stock.textContent = 'নতুন পণ্য হিসেবে সংরক্ষণ হবে';
+                    } else {
+                        id.value = ui.item.id;
+                        isOthers.value = '0';
+                        stock.textContent = 'Stock: ' + (ui.item.stock ?? 0);
+
+                        if (num(price.value) === 0) {
+                            price.value = ui.item.purchase_price ?? 0;
+                        }
+                    }
+
+                    calculate();
+                    return false;
+                }
+            });
+        }
+
+        function addRow() {
+            const i = rowIndex++;
+
+            const options = ['<option value="">-- Select Unit --</option>']
+                .concat(units.map(u =>
+                    `<option value="${esc(u)}">${esc(u)}</option>`
+                )).join('');
+
+            const tr = document.createElement('tr');
+
+            tr.innerHTML = `
+                <td>
+                    <input type="text"
+                           name="products[${i}][name]"
+                           class="form-control product_search"
+                           placeholder="Search or type product name..."
+                           autocomplete="off" required>
+
+                    <input type="hidden"
+                           name="products[${i}][product_id]"
+                           class="product_id">
+
+                    <input type="hidden"
+                           name="products[${i}][is_others]"
+                           class="is_others" value="0">
+
+                    <small class="stock-info"></small>
+                </td>
+
+                <td>
+                    <input type="number" name="products[${i}][qty]"
+                           class="form-control qty"
+                           value="1" min="0.001" step="0.001" required>
+                </td>
+
+                <td>
+                    <select name="products[${i}][unit]"
+                            class="form-control unit" required>
+                        ${options}
+                    </select>
+                </td>
+
+                <td>
+                    <input type="number" name="products[${i}][price]"
+                           class="form-control price"
+                           value="0" min="0" step="0.00001" required>
+                </td>
+
+                <td>
+                    <input type="text" class="form-control row_total"
+                           value="0.00" readonly>
+                </td>
+
+                <td class="text-center">
+                    <button type="button"
+                            class="btn btn-danger btn-sm remove-row">
+                        Remove
+                    </button>
+                </td>
+            `;
+
+            tbody.appendChild(tr);
+            initProductAutocomplete(tr.querySelector('.product_search'));
+            calculate();
+        }
+
+        document.getElementById('addRowBtn').addEventListener('click', addRow);
+
+        tbody.addEventListener('click', function (e) {
+            const btn = e.target.closest('.remove-row');
+
+            if (!btn) return;
+
+            if (tbody.querySelectorAll('tr').length <= 1) {
+                alert('কমপক্ষে একটি পণ্য রাখতে হবে।');
+                return;
+            }
+
+            btn.closest('tr').remove();
+            calculate();
+        });
+
+        form.addEventListener('input', function (e) {
+            if (e.target.matches('.product_search')) {
+                const row = e.target.closest('tr');
+
+                row.querySelector('.product_id').value = '';
+                row.querySelector('.is_others').value = '0';
+                row.querySelector('.stock-info').textContent = '';
+            }
+
+            if (e.target.matches('#supplier_search')) {
+                document.getElementById('supplier_id').value = '';
+                document.getElementById('supplier_info').textContent = '';
+            }
+
+            if (e.target.matches(
+                '.qty, .price, #tax_percentage, #discount_amount, #paid_amount'
+            )) {
+                calculate();
             }
         });
-    });
 
+        form.addEventListener('submit', function (e) {
+            let valid = true;
 
-// Purchase challan file validation and preview
-document.addEventListener('DOMContentLoaded', function () {
-    const challanInput = document.getElementById('challan_file');
-    const preview = document.getElementById('challan_preview');
+            tbody.querySelectorAll('tr').forEach(row => {
+                const name = row.querySelector('.product_search').value.trim();
+                const id = row.querySelector('.product_id').value;
+                const isOthers = row.querySelector('.is_others').value;
+                const qty = num(row.querySelector('.qty').value);
+                const unit = row.querySelector('.unit').value;
 
-    if (!challanInput || !preview) return;
+                if (!name || qty <= 0 || !unit || (!id && isOthers !== '1')) {
+                    valid = false;
+                }
+            });
 
-    challanInput.addEventListener('change', function () {
-        preview.innerHTML = '';
+            if (!document.getElementById('supplier_id').value) {
+                e.preventDefault();
+                alert('Autocomplete থেকে Supplier নির্বাচন করুন।');
+                document.getElementById('supplier_search').focus();
+                return;
+            }
 
-        const file = this.files && this.files[0];
-        if (!file) return;
+            if (!valid) {
+                e.preventDefault();
+                alert('প্রতিটি পণ্যের নাম Autocomplete থেকে নির্বাচন করুন অথবা নতুন পণ্য হিসেবে যোগ করুন। Qty ও Unit সঠিকভাবে দিন।');
+                return;
+            }
 
-        const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+            const total = num(document.getElementById('total_amount').value);
+            const paid = num(document.getElementById('paid_amount').value);
 
-        if (!allowedTypes.includes(file.type)) {
-            alert('শুধুমাত্র PDF, JPG, JPEG অথবা PNG ফাইল নির্বাচন করুন।');
-            this.value = '';
-            return;
+            if (paid < 0) {
+                e.preventDefault();
+                alert('Paid Amount ঋণাত্মক হতে পারবে না।');
+                return;
+            }
+
+            if (num(document.getElementById('discount_amount').value) > total + num(document.getElementById('discount_amount').value)) {
+                e.preventDefault();
+                alert('Discount সঠিকভাবে দিন।');
+            }
+        });
+
+        function initSupplierAutocomplete() {
+            const input = document.getElementById('supplier_search');
+
+            if (!window.jQuery || !jQuery.fn.autocomplete) return;
+
+            jQuery(input).autocomplete({
+                source: '/supplier-autocomplete',
+                minLength: 1,
+
+                select: function (event, ui) {
+                    input.value = ui.item.value || ui.item.label;
+
+                    document.getElementById('supplier_id').value = ui.item.id;
+
+                    document.getElementById('supplier_info').textContent =
+                        'Mobile: ' + (ui.item.mobile || 'N/A');
+
+                    return false;
+                }
+            });
         }
 
-        if (file.size > 5 * 1024 * 1024) {
-            alert('ফাইলের সাইজ 5 MB-এর বেশি হতে পারবে না।');
-            this.value = '';
-            return;
-        }
+        tbody.querySelectorAll('.product_search').forEach(initProductAutocomplete);
 
-        const info = document.createElement('div');
-        info.className = 'alert alert-info';
-        info.textContent = 'Selected File: ' + file.name;
-        preview.appendChild(info);
+        initSupplierAutocomplete();
+        calculate();
 
-        if (file.type.startsWith('image/')) {
-            const img = document.createElement('img');
-            const objectUrl = URL.createObjectURL(file);
-            img.src = objectUrl;
-            img.style.maxWidth = '300px';
-            img.style.maxHeight = '300px';
-            img.style.marginTop = '10px';
-            img.onload = function () { URL.revokeObjectURL(objectUrl); };
-            preview.appendChild(img);
-        }
-    });
-});
-
-</script>
+    })();
+    </script>
+</x-app-layout>
