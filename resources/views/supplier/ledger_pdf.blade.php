@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html>
 <head>
@@ -87,7 +88,7 @@ th {background:#f2f2f2;}
 
             <p style=" margin:0; font-family:solaimanlipi; font-size:20px; width:100%; white-space:nowrap; word-break:keep-all;">
                 {{ $company->company_name_bangla ?? 'Company Name' }}
-        </p>
+            </p>
 
             <p style="margin:2px 0; font-size:14px;">
                 {{ $company->company_address_bangla ?? '' }}
@@ -96,8 +97,6 @@ th {background:#f2f2f2;}
             <p style="margin:2px 0; font-size:14px;">
                 মোবাইল: {{ $company->company_phone_bangla ?? '' }}
             </p>
-
-           
 
         </td>
 
@@ -113,8 +112,11 @@ Supplier: {{ $supplier->supplier_name }} <br>
 Start Date: {{ $from ? \Carbon\Carbon::parse($from)->format('Y-m-d') : '' }} <br>
 Ending Date: {{ $to ? \Carbon\Carbon::parse($to)->format('Y-m-d') : '' }}</strong>
 </p>
+
 <hr>
+
 <h3 style="text-align:center;">Ledger</h3>
+
 <table>
 
 <tr>
@@ -137,45 +139,91 @@ Ending Date: {{ $to ? \Carbon\Carbon::parse($to)->format('Y-m-d') : '' }}</stron
 <td class="center">
     {{ \Carbon\Carbon::parse($row['date'])->format('d-m-Y') }}
 </td>
+
 <td>{{ $row['type'] }}</td>
+
 <td>{{ $row['voucher'] }}</td>
 
 <td>
     <div class="items-box">
-        @php
-            // ফিল্টার করুন শুধুমাত্র Advance Payment 1 0.00 বাদ দিতে
-            $filteredItems = collect($row['items'])->filter(function($item) {
-                return !(isset($item['name']) && 
-                        strpos($item['name'], 'Advance Payment') !== false && 
-                        ($item['qty'] ?? 1) == 1 && 
-                        ($item['rate'] ?? 0) == 0);
-            });
-        @endphp
 
-        @if($filteredItems->isNotEmpty())
-            @foreach($filteredItems as $item)
-                <div class="item-row">
-                    <span class="item-name">
-                        {{ $item['name'] }}
-                        @if(isset($item['is_advance']) && $item['is_advance'])
-                            <span class="badge-advance">(Advance)</span>
-                        @endif
-                    </span>
-                    <span class="item-qty">{{ rtrim(rtrim(number_format($item['qty'] ?? 1, 2, '.', ''), '0'), '.') }}</span>
-                    <span class="item-rate">{{ number_format($item['rate'] ?? 0, 2) }}</span>
-                </div>
-            @endforeach
-        @else
+        @if(empty($row['voucher']))
+
+            {{-- Voucher না থাকলে Reason দেখাবে --}}
             <div class="item-row">
-                <span class="item-name text-muted"> — </span>
+                <span class="item-name">
+                    <b>বিস্তারিত:</b>
+                    {{ $row['reason'] ?? '—' }}
+                </span>
             </div>
+
+        @else
+
+            @php
+                // Advance Payment 1 0.00 বাদ দেওয়া
+                $filteredItems = collect($row['items'])->filter(function($item) {
+                    return !(isset($item['name']) &&
+                            strpos($item['name'], 'Advance Payment') !== false &&
+                            ($item['qty'] ?? 1) == 1 &&
+                            ($item['rate'] ?? 0) == 0);
+                });
+            @endphp
+
+            @if($filteredItems->isNotEmpty())
+
+                @foreach($filteredItems as $item)
+
+                    <div class="item-row">
+
+                        <span class="item-name">
+                            {{ $item['name'] }}
+
+                            @if(isset($item['is_advance']) && $item['is_advance'])
+                                <span class="badge-advance">(Advance)</span>
+                            @endif
+                        </span>
+
+                        <span class="item-qty">
+                            {{ rtrim(rtrim(number_format($item['qty'] ?? 1, 2, '.', ''), '0'), '.') }}
+                        </span>
+
+                        <span class="item-rate">
+                            {{ number_format($item['rate'] ?? 0, 2) }}
+                        </span>
+
+                    </div>
+
+                @endforeach
+
+            @else
+
+                <div class="item-row">
+                    <span class="item-name text-muted">—</span>
+                </div>
+
+            @endif
+
         @endif
+
     </div>
 </td>
 
-<td class="right">@if(($row['debit'] ?? 0) != 0){{ number_format($row['debit'],2) }}@endif</td>
-<td class="right">@if(($row['credit'] ?? 0) != 0){{ number_format($row['credit'],2) }}@endif</td>
-<td class="right">{{ number_format($row['running_balance'],2) }}</td>
+<td class="right">
+    @if(($row['debit'] ?? 0) != 0)
+        {{ number_format($row['debit'],2) }}
+    @endif
+</td>
+
+<td class="right">
+    @if(($row['credit'] ?? 0) != 0)
+        {{ number_format($row['credit'],2) }}
+    @endif
+</td>
+
+<td class="right">
+    {{ number_format($row['running_balance'],2) }}
+</td>
+
 </tr>
 
 @endforeach
@@ -186,6 +234,7 @@ Ending Date: {{ $to ? \Carbon\Carbon::parse($to)->format('Y-m-d') : '' }}</stron
 <b>Total Credit:</b> {{ number_format($totalCredit,2) }}
 </td>
 </tr>
+
 @php
 $closing = ($openingBalance + $totalCredit) - $totalDebit;
 @endphp
@@ -195,11 +244,18 @@ $closing = ($openingBalance + $totalCredit) - $totalDebit;
         Closing Balance : {{ number_format($closing,2) }}
     </td>
 </tr>
+
 </table>
+
 <br>
-<p style="text-align:center; font-size:8px;">Generated on {{ \Carbon\Carbon::now()->format('d-m-Y') }}</p>
+
+<p style="text-align:center; font-size:8px;">
+    Generated on {{ \Carbon\Carbon::now()->format('d-m-Y') }}
+</p>
+
 <div style="position:fixed; width:100%; text-align:center; font-size:10px;">
     Powered by NTC Nafis Trade Corporation | www.ntcnafistrade.com | 01712-407042
 </div>
+
 </body>
 </html>

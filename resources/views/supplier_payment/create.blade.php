@@ -25,17 +25,39 @@
 @csrf
 
 <div class="row mb-3">
-    <div class="col-md-6">
+
+    <div class="col-md-4">
         <label>Supplier <span class="text-danger">*</span></label>
-        <input type="text" id="supplier_name" name="supplier_name" class="form-control" placeholder="Type supplier name..." required value="{{ old('supplier_name') }}">
-        <input type="hidden" id="supplier_id" name="supplier_id" value="{{ old('supplier_id') }}">
+        <input type="text"
+               id="supplier_name"
+               name="supplier_name"
+               class="form-control"
+               placeholder="Type supplier name..."
+               required
+               value="{{ old('supplier_name') }}">
+
+        <input type="hidden"
+               id="supplier_id"
+               name="supplier_id"
+               value="{{ old('supplier_id') }}">
     </div>
-    <div class="col-md-6">
+
+    <div class="col-md-4">
         <label>Invoice (Optional)</label>
         <select name="purchase_id" id="invoice_id" class="form-control">
             <option value="">-- Without Invoice --</option>
         </select>
     </div>
+
+    <div class="col-md-4">
+        <label>Payment Date <span class="text-danger">*</span></label>
+        <input type="date"
+               name="payment_date"
+               class="form-control"
+               value="{{ old('payment_date', date('Y-m-d')) }}"
+               required>
+    </div>
+
 </div>
 
 <div id="invoice_result" style="display:none; border:1px solid #ccc; padding:10px; margin-bottom:15px;">
@@ -84,16 +106,19 @@
     </div>
 </div>
 
-<div id="bank_fields" class="mb-3" style="display:none;">
-    <label>Deposit Slip / Transaction Image</label>
-    <input type="file" name="deposit_slip" class="form-control">
-    <label>Transaction / Tracking Number</label>
-    <input type="text" name="transaction_number" class="form-control" value="{{ old('transaction_number') }}">
+<div id="bank_fields" class="row mb-3" style="display:none;">
+    <div class="col-md-6">
+        <label>Deposit Slip / Transaction Image</label>
+        <input type="file" name="deposit_slip" class="form-control">
+    </div>
+    <div class="col-md-6">
+        <label>Transaction / Tracking Number</label>
+        <input type="text" name="transaction_number" class="form-control" value="{{ old('transaction_number') }}">
+    </div>
 </div>
-
 <div class="mb-3">
-    <label>Payment Date <span class="text-danger">*</span></label>
-    <input type="date" name="payment_date" class="form-control" value="{{ old('payment_date', date('Y-m-d')) }}" required>
+    <label>Reason</label>
+    <textarea name="reason" class="form-control">{{ old('reason') }}</textarea>
 </div>
 
 <button type="submit" class="btn btn-primary">Save Payment</button> | <button type="button" class="btn btn-secondary" onclick="history.back()">← Back</button>

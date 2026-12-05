@@ -42,67 +42,67 @@
         {{-- Table --}}
         <div class="table-responsive">
             <table class="table table-bordered table-striped align-middle">
-            <thead class="table-dark text-center">
-            <tr>
-                <th>#</th>
-                <th>Payment Date</th>
-                <th>Invoice</th>
-                <th>Supplier</th>
-                <th>Paid Amount</th>
-                <th>Due After Pay</th>
-                <th>Action</th>
-            </tr>
-            </thead>
-            <tbody>
+                <thead class="table-dark text-center">
+                <tr>
+                    <th>#</th>
+                    <th>Payment Date</th>
+                    <th>Invoice</th>
+                    <th>Supplier</th>
+                    <th>Paid Amount</th>
+                    <th>Due After Pay</th>
+                    <th>Action</th>
+                </tr>
+                </thead>
+                <tbody>
 
-@forelse($payments as $index => $payment)
+                    @forelse($payments as $index => $payment)
 
-@php
-    $invoiceTotal = $payment->purchase->total_amount ?? 0;
-    $shipping = $payment->purchase->shipping_amount ?? 0;
+                    @php
+                        $invoiceTotal = $payment->purchase->total_amount ?? 0;
+                        $shipping = $payment->purchase->shipping_amount ?? 0;
 
-    if($payment->purchase){
+                        if($payment->purchase){
 
-        $paidSoFar = $payment->purchase->payments
-            ->where('payment_date','<=',$payment->payment_date)
-            ->sum('amount');
+                            $paidSoFar = $payment->purchase->payments
+                                ->where('payment_date','<=',$payment->payment_date)
+                                ->sum('amount');
 
-        // ✅ Shipping বাদ
-        $dueAfter = ($invoiceTotal - $shipping) - $paidSoFar;
+                            // ✅ Shipping বাদ
+                            $dueAfter = ($invoiceTotal - $shipping) - $paidSoFar;
 
-    } else {
-        $dueAfter = 0;
-    }
-@endphp
+                        } else {
+                            $dueAfter = 0;
+                        }
+                    @endphp
 
-<tr>
-    <td class="text-center"> {{ $payments->firstItem() + $index }} </td>
-    <td class="text-center"> {{ \Carbon\Carbon::parse($payment->payment_date)->format('d-m-Y') }} </td>
-    <td class="text-center"> {{ $payment->purchase->Invoice_no ?? 'Without Invoice' }} </td>
-    <td> {{ $payment->supplier->supplier_name ?? '-' }} </td>
-    <td class="text-end text-success fw-bold"> {{ number_format($payment->amount,2) }} </td>
-    <td class="text-end fw-bold"> {{ number_format($dueAfter, 2) }} </td>
+                    <tr>
+                        <td class="text-center"> {{ $payments->firstItem() + $index }} </td>
+                        <td class="text-center"> {{ \Carbon\Carbon::parse($payment->payment_date)->format('d-m-Y') }} </td>
+                        <td class="text-center"> {{ $payment->purchase->Invoice_no ?? 'Without Invoice' }} </td>
+                        <td> {{ $payment->supplier->supplier_name ?? '-' }} </td>
+                        <td class="text-end text-success fw-bold"> {{ number_format($payment->amount,2) }} </td>
+                        <td class="text-end fw-bold"> {{ number_format($dueAfter, 2) }} </td>
 
-    <td class="text-center">
-        <a href="{{ route('supplier.payment.show', $payment->id) }}" class="btn btn-sm btn-info"> View </a>
-        <a href="{{ route('supplier.payment.edit', $payment->id) }}" class="btn btn-sm btn-primary"> Edit </a>
-        <form action="{{ route('supplier.payment.destroy', $payment->id) }}" method="POST" style="display:inline-block" onsubmit="return confirm('Are you sure?')">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-danger"> Delete </button>
-        </form>
-    </td>
-</tr>
+                        <td class="text-center">
+                            <a href="{{ route('supplier.payment.show', $payment->id) }}" class="btn btn-sm btn-info"> View </a>
+                            <a href="{{ route('supplier.payment.edit', $payment->id) }}" class="btn btn-sm btn-primary"> Edit </a>
+                            <form action="{{ route('supplier.payment.destroy', $payment->id) }}" method="POST" style="display:inline-block" onsubmit="return confirm('Are you sure?')">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn btn-sm btn-danger"> Delete </button>
+                            </form>
+                        </td>
+                    </tr>
 
-@empty
-<tr>
-    <td colspan="7" class="text-center text-danger">
-        No Payment Found
-    </td>
-</tr>
-@endforelse
+                    @empty
+                    <tr>
+                        <td colspan="7" class="text-center text-danger">
+                            No Payment Found
+                        </td>
+                    </tr>
+                    @endforelse
 
-</tbody>
+                </tbody>
             </table>
         </div>
 

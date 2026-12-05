@@ -81,14 +81,22 @@
                 <h5 class="mb-3">Payment Info</h5>
 
                 <table class="table table-bordered">
+                     <tr>
+                        <th>Payment Date</th>
+                        <td>{{ \Carbon\Carbon::parse($payment->payment_date)->format('d-m-Y') }}</td>
+                    </tr>
                     <tr>
                         <th>Supplier</th>
                         <td>{{ $payment->supplier->supplier_name }}</td>
                     </tr>
+                        @if($payment->purchase && $payment->purchase->Invoice_no)
                     <tr>
                         <th>Invoice</th>
-                        <td>{{ $payment->purchase ? $payment->purchase->Invoice_no : 'Without Invoice' }}</td>
+                        <td>
+                            {{ $payment->purchase->Invoice_no }}
+                        </td>
                     </tr>
+                        @endif
 
                     @if($invoiceDue !== null)
                         <tr>
@@ -156,36 +164,43 @@
                                 <th>Deposit Slip / Transaction Image</th>
                                 <td>
                                     <a href="{{ asset('storage/' . $payment->deposit_slip) }}" target="_blank">
-                                        <img src="{{ asset('storage/' . $payment->deposit_slip) }}"
-                                             alt="Deposit Slip"
-                                             style="max-height:150px; border:1px solid #ccc; padding:3px;">
+                                        <img src="{{ asset('storage/' . $payment->deposit_slip) }}" alt="Deposit Slip" style="max-height:150px; border:1px solid #ccc; padding:3px;">
                                     </a>
                                 </td>
                             </tr>
                         @endif
                     @endif
 
-                    <tr>
-                        <th>Payment Date</th>
-                        <td>{{ \Carbon\Carbon::parse($payment->payment_date)->format('d-m-Y') }}</td>
-                    </tr>
+                   
+                    @if($payment->note)
+                        <tr>
+                            <th>Note</th>
+                            <td>{{ $payment->note }}</td>
+                        </tr>
+                    @endif
+                    
+                    @if(!empty($payment->Reason))
+                        <tr>
+                            <th style="width: 25%;">Reason</th>
+                            <td>{{ $payment->Reason }}</td>
+                        </tr>
+                    @else
+                        <tr>
+                            <th style="width: 25%;">Reason</th>
+                            <td class="text-muted">No Reason Provided</td>
+                        </tr>
+                    @endif
                 </table>
 
                 <div class="d-flex gap-2 mt-3">
                     <a href="{{ route('supplier.payment.edit', $payment->id) }}" class="btn btn-primary">Edit</a>
-
                     <form action="{{ route('supplier.payment.destroy', $payment->id) }}" method="POST"
                           onsubmit="return confirm('Are you sure to delete?');">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="btn btn-danger">Delete</button>
                     </form>
-
-                    <a href="{{ route('supplier.ledger', $payment->supplier_id) }}"
-                       class="btn btn-info text-white">
-                        View Ledger
-                    </a>
-
+                    <a href="{{ route('supplier.ledger', $payment->supplier_id) }}" class="btn btn-info text-white"> View Ledger</a>
                     <button type="button" class="btn btn-secondary" onclick="history.back()">← Back</button>
                 </div>
 

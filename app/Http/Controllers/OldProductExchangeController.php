@@ -152,7 +152,7 @@ class OldProductExchangeController extends Controller
 
     public function store(Request $request)
     {
-        // Product অনুযায়ী calculation type নির্ধারণ
+        // Product ID 1/2 হলে Weight-based, অন্যগুলো Quantity-based
         $isOldWeightProduct = $this->calculationType(
             (int) $request->input('old_product_id')
         ) === 'weight';
@@ -160,6 +160,7 @@ class OldProductExchangeController extends Controller
         $isExchangeWeightProduct = $this->calculationType(
             (int) $request->input('exchange_product_id')
         ) === 'weight';
+
         $validated = $request->validate([
 
             'invoice_no' => ['nullable','string','max:100'],
@@ -177,16 +178,13 @@ class OldProductExchangeController extends Controller
                 'exists:old_products,id'
             ],
 
-            'old_qty' => [
-                'required',
-                'numeric',
-                'min:0'
-            ],
-
+            'old_qty' => $isOldWeightProduct
+                ? ['nullable', 'numeric', 'min:0']
+                : ['required', 'numeric', 'min:0'],
 
             'old_weight_kg' => $isOldWeightProduct
-            ? ['required', 'numeric', 'gt:0']
-            : ['nullable', 'numeric', 'min:0'],
+                ? ['required', 'numeric', 'gt:0']
+                : ['nullable', 'numeric', 'min:0'],
 
             /*
             |--------------------------------------------------------------------------
@@ -200,15 +198,13 @@ class OldProductExchangeController extends Controller
                 'exists:old_products,id'
             ],
 
-            'exchange_qty' => [
-                'required',
-                'numeric',
-                'min:0'
-            ],
+            'exchange_qty' => $isExchangeWeightProduct
+                ? ['nullable', 'numeric', 'min:0']
+                : ['required', 'numeric', 'min:0'],
 
             'exchange_weight_kg' => $isExchangeWeightProduct
-            ? ['required', 'numeric', 'gt:0']
-            : ['nullable', 'numeric', 'min:0'],
+                ? ['required', 'numeric', 'gt:0']
+                : ['nullable', 'numeric', 'min:0'],
 
             'weight_rate' => [
                 'nullable',
@@ -233,13 +229,11 @@ class OldProductExchangeController extends Controller
             ],
         ]);
 
-        // Quantity-based product হলে Weight 0 ধরা হবে
-            $validated['old_weight_kg'] =
-                (float) ($validated['old_weight_kg'] ?? 0);
-
-            $validated['exchange_weight_kg'] =
-                (float) ($validated['exchange_weight_kg'] ?? 0);
-
+        // Disabled input submit হয় না; অনুপস্থিত quantity/weight 0 করা হচ্ছে।
+        $validated['old_qty'] = (float) ($validated['old_qty'] ?? 0);
+        $validated['exchange_qty'] = (float) ($validated['exchange_qty'] ?? 0);
+        $validated['old_weight_kg'] = (float) ($validated['old_weight_kg'] ?? 0);
+        $validated['exchange_weight_kg'] = (float) ($validated['exchange_weight_kg'] ?? 0);
 
         DB::beginTransaction();
 
@@ -306,11 +300,11 @@ class OldProductExchangeController extends Controller
             |--------------------------------------------------------------------------
             */
 
-            $oldQty = (float) $validated['old_qty'];
-            $exchangeQty = (float) $validated['exchange_qty'];
-            // Stock check-এর আগেই weight initialize করতে হবে।
-            $oldWeight = (float) $validated['old_weight_kg'];
-            $exchangeWeight = (float) $validated['exchange_weight_kg'];
+            $oldQty = (float) ($validated['old_qty'] ?? 0);
+            $exchangeQty = (float) ($validated['exchange_qty'] ?? 0);
+            $oldWeight = (float) ($validated['old_weight_kg'] ?? 0);
+            $exchangeWeight = (float) ($validated['exchange_weight_kg'] ?? 0);
+
 
             /*
             |--------------------------------------------------------------------------
@@ -756,6 +750,14 @@ public function edit($id)
         $id
     ) {
 
+        $isOldWeightProduct = $this->calculationType(
+            (int) $request->input('old_product_id')
+        ) === 'weight';
+
+        $isExchangeWeightProduct = $this->calculationType(
+            (int) $request->input('exchange_product_id')
+        ) === 'weight';
+
         $exchange =
             OldProductExchange::findOrFail($id);
 
@@ -774,15 +776,6 @@ public function edit($id)
         | Validation
         |--------------------------------------------------------------------------
         */
-        // Product অনুযায়ী calculation type নির্ধারণ
-        $isOldWeightProduct = $this->calculationType(
-            (int) $request->input('old_product_id')
-        ) === 'weight';
-
-        $isExchangeWeightProduct = $this->calculationType(
-            (int) $request->input('exchange_product_id')
-        ) === 'weight';
-
 
         $validated = $request->validate([
 
@@ -816,15 +809,13 @@ public function edit($id)
                 'exists:old_products,id'
             ],
 
-            'old_qty' => [
-                'required',
-                'numeric',
-                'min:0'
-            ],
+            'old_qty' => $isOldWeightProduct
+                ? ['nullable', 'numeric', 'min:0']
+                : ['required', 'numeric', 'min:0'],
 
             'old_weight_kg' => $isOldWeightProduct
-            ? ['required', 'numeric', 'gt:0']
-            : ['nullable', 'numeric', 'min:0'],
+                ? ['required', 'numeric', 'gt:0']
+                : ['nullable', 'numeric', 'min:0'],
 
             /*
             |--------------------------------------------------------------------------
@@ -838,15 +829,13 @@ public function edit($id)
                 'exists:old_products,id'
             ],
 
-            'exchange_qty' => [
-                'required',
-                'numeric',
-                'min:0'
-            ],
+            'exchange_qty' => $isExchangeWeightProduct
+                ? ['nullable', 'numeric', 'min:0']
+                : ['required', 'numeric', 'min:0'],
 
             'exchange_weight_kg' => $isExchangeWeightProduct
-            ? ['required', 'numeric', 'gt:0']
-            : ['nullable', 'numeric', 'min:0'],
+                ? ['required', 'numeric', 'gt:0']
+                : ['nullable', 'numeric', 'min:0'],
 
             'weight_rate' => [
                 'nullable',
@@ -870,14 +859,12 @@ public function edit($id)
                 'string'
             ],
         ]);
-        
-        // Quantity-based product হলে Weight 0 ধরা হবে
-        $validated['old_weight_kg'] =
-            (float) ($validated['old_weight_kg'] ?? 0);
 
-        $validated['exchange_weight_kg'] =
-            (float) ($validated['exchange_weight_kg'] ?? 0);
-
+        // Disabled input submit হয় না; অনুপস্থিত quantity/weight 0 করা হচ্ছে।
+        $validated['old_qty'] = (float) ($validated['old_qty'] ?? 0);
+        $validated['exchange_qty'] = (float) ($validated['exchange_qty'] ?? 0);
+        $validated['old_weight_kg'] = (float) ($validated['old_weight_kg'] ?? 0);
+        $validated['exchange_weight_kg'] = (float) ($validated['exchange_weight_kg'] ?? 0);
 
         DB::beginTransaction();
 

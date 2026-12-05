@@ -21,6 +21,7 @@ return new class extends Migration
         $table->string('BankName')->nullable();
         $table->string('account_number')->nullable();
         $table->string('note')->nullable();
+        $table->string('reason')->nullable();
         $table->string('cheque_number')->nullable();
         $table->string('transaction_number')->nullable();
         $table->string('deposit_slip')->nullable();
