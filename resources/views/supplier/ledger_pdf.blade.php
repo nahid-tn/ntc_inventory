@@ -136,75 +136,60 @@ Ending Date: {{ $to ? \Carbon\Carbon::parse($to)->format('Y-m-d') : '' }}</stron
 @foreach($ledger as $row)
 
 <tr>
-<td class="center">
-    {{ \Carbon\Carbon::parse($row['date'])->format('d-m-Y') }}
-</td>
-
+<td class="center">{{ \Carbon\Carbon::parse($row['date'])->format('d-m-Y') }}</td>
 <td>{{ $row['type'] }}</td>
-
 <td>{{ $row['voucher'] }}</td>
+
 
 <td>
     <div class="items-box">
-
-        @if(empty($row['voucher']))
-
-            {{-- Voucher না থাকলে Reason দেখাবে --}}
-            <div class="item-row">
-                <span class="item-name">
-                    <b>বিস্তারিত:</b>
-                    {{ $row['reason'] ?? '—' }}
-                </span>
-            </div>
-
-        @else
-
-            @php
-                // Advance Payment 1 0.00 বাদ দেওয়া
-                $filteredItems = collect($row['items'])->filter(function($item) {
-                    return !(isset($item['name']) &&
-                            strpos($item['name'], 'Advance Payment') !== false &&
-                            ($item['qty'] ?? 1) == 1 &&
-                            ($item['rate'] ?? 0) == 0);
-                });
-            @endphp
-
-            @if($filteredItems->isNotEmpty())
-
-                @foreach($filteredItems as $item)
-
-                    <div class="item-row">
-
-                        <span class="item-name">
-                            {{ $item['name'] }}
-
-                            @if(isset($item['is_advance']) && $item['is_advance'])
-                                <span class="badge-advance">(Advance)</span>
-                            @endif
-                        </span>
-
-                        <span class="item-qty">
-                            {{ rtrim(rtrim(number_format($item['qty'] ?? 1, 2, '.', ''), '0'), '.') }}
-                        </span>
-
-                        <span class="item-rate">
-                            {{ number_format($item['rate'] ?? 0, 2) }}
-                        </span>
-
-                    </div>
-
-                @endforeach
-
-            @else
-
+        {{-- PAYMENT হলে Reason ও Note দেখাবে --}}
+        @if(($row['type'] ?? '') === 'Payment')
+            @if(!empty($row['reason']))
                 <div class="item-row">
-                    <span class="item-name text-muted">—</span>
+                    {{ $row['reason'] }}
                 </div>
-
             @endif
 
-        @endif
+            @if(!empty($row['note']))
+                <div class="item-row">
+                    {{ $row['note'] }}
+                </div>
+            @endif
+        @else
 
+            {{-- PURCHASE / RETURN হলে Product Items দেখাবে --}}
+            @php
+                $filteredItems = collect($row['items'] ?? [])
+                    ->filter(function ($item) {
+                        return !(
+                            isset($item['name']) &&
+                            strpos($item['name'], 'Payment') !== false &&
+                            ($item['qty'] ?? 1) == 1 &&
+                            ($item['rate'] ?? 0) == 0
+                        );
+                    });
+            @endphp
+
+            @foreach($filteredItems as $item)
+
+                <div class="item-row">
+
+                    <span class="item-name">
+                        {{ trim((string) ($item['name'] ?? '')) }}
+                        @if(!empty($item['is_advance']))
+                            class="badge-advance">
+                        @endif
+                    </span>
+                    <span class="item-qty">
+                        {{ rtrim(rtrim(number_format($item['qty'] ?? 1, 2, '.', ''), '0'), '.') }}
+                    </span>
+                    <span class="item-rate">
+                        {{ number_format($item['rate'] ?? 0, 2) }}
+                    </span>
+                </div>
+            @endforeach
+        @endif
     </div>
 </td>
 

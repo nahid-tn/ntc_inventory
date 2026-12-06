@@ -1461,560 +1461,228 @@ public function update(Request $request, $id)
         return $mpdf->output('Sale_' . $invoice . '.pdf', 'D');
     }
     
-// public function partialPaymentPdf($id)
-// {
-//     $sale = Sales::with([
-//         'customer',
-//         'details.product',
-//         'oldProductPurchases.details.oldProduct',
-//         'receivedPayments'
-//     ])->findOrFail($id);
+    public function partialPaymentPdf($id)
+    {
+        $sale = Sales::with([
+            'customer',
+            'details.product',
+            'oldProductPurchases.details.oldProduct',
+            'receivedPayments',
+        ])->findOrFail($id);
+        $companyInfo = DB::table('company_info')->first();
+        $getOldProductTotal = function ($sale) {
+            $total = 0;
+            foreach ($sale->oldProductPurchases ?? [] as $purchase) {
+                foreach ($purchase->details ?? [] as $item) {
+                    $qty = (float) ($item->qty ?? 0);
+                    $price = (float) ($item->price ?? 0);
+                    $total += ($qty * $price);
+                }
+            }
 
-//     $companyInfo = DB::table('company_info')->first();
-//     $discount = $sale->discount_amount ?? 0;
-//     $receivedTotal = $sale->receivedPayments->sum('amount') ?? 0;
-//     $netTotal = ($sale->total_amount ?? 0) - $discount;
-//     $totalPaid = ($sale->paid_amount ?? 0) + $receivedTotal;
-//     $currentDue = $netTotal - $totalPaid;
-//     $previousSales = Sales::where('customer_id', $sale->customer_id)
-//         ->where('id', '!=', $sale->id)
-//         ->get();
+            return round($total, 2);
+        };
 
-//     $previousDue = 0;
-//     foreach ($previousSales as $prev) {
-//         $prevReceived = DB::table('sales_received')
-//             ->where('sale_id', $prev->id)
-//             ->sum('amount');
-//         $prevDiscount = $prev->discount_amount ?? 0;
-//         $prevNet = ($prev->total_amount ?? 0) - $prevDiscount;
-//         $prevPaid = ($prev->paid_amount ?? 0) + $prevReceived;
-//         $previousDue += ($prevNet - $prevPaid);
-//     }
+        $discount = (float) ($sale->discount_amount ?? 0);
+        $oldTotal = $getOldProductTotal($sale);
+        $netTotal = round(
+            (float) ($sale->total_amount ?? 0) - $discount,
+            2
+        );
+        $receivedTotal = (float) $sale->receivedPayments->sum('amount');
+        $salePaidAmount = (float) ($sale->paid_amount ?? 0);
+        $actualSalePaid = max(
+            0,
+            $salePaidAmount - $oldTotal
+        );
+        $totalPaid = round(
+            $actualSalePaid + $receivedTotal,
+            2
+        );
+        $currentDue = round(
+            $netTotal - $totalPaid,
+            2
+        );
 
-//     $previousDue = (float) $previousDue;
-//     $totalDue = $previousDue + $currentDue;
-//     $oldProducts = collect();
-//     $oldTotal = 0;
-//     foreach ($sale->oldProductPurchases as $purchase) {
-//         foreach ($purchase->details as $item) {
-//             $qty = $item->qty ?? 0;
-//             $price = $item->price ?? 0;
-//             $line = $qty * $price;
-//             $oldTotal += $line;
-//             $oldProducts->push((object)[
-//                 'product_name' => $item->oldProduct->product_name ?? 'Old Product',
-//                 'qty'          => $qty,
-//                 'price'        => $price,
-//                 'total'        => $line,
-//             ]);
-//         }
-//     }
-//     $lastSalesData = Sales::where('customer_id', $sale->customer_id)
-//         ->orderBy('sale_date', 'DESC')
-//         ->take(10)
-//         ->get()
-//         ->map(function ($s) use ($sale) {
-//             $received = DB::table('sales_received')
-//                 ->where('sale_id', $s->id)
-//                 ->sum('amount');
-//             $discount = $s->discount_amount ?? 0;
-//             $net = ($s->total_amount ?? 0) - $discount;
-//             $paid = ($s->paid_amount ?? 0) + $received;
-//             return [
-//                 'invoice' => $s->invoice_no,
-//                 'date'    => $s->sale_date,
-//                 'total'   => $net,
-//                 'paid'    => $paid,
-//                 'due'     => ($net - $paid),
-//                 'is_current' => $s->id == $sale->id
-//             ];
-//         });
+        $previousSales = Sales::with([
+            'receivedPayments',
+            'oldProductPurchases.details.oldProduct',
+        ])
+            ->where('customer_id', $sale->customer_id)
+            ->where('id', '!=', $sale->id)
+            ->get();
+        $previousDue = 0;
+        foreach ($previousSales as $prev) {
+            $prevOldTotal = $getOldProductTotal($prev);
+            $prevReceived = (float) $prev->receivedPayments->sum('amount');
+            $prevDiscount = (float) ($prev->discount_amount ?? 0);
+            $prevNet = round(
+                (float) ($prev->total_amount ?? 0) - $prevDiscount,
+                2
+            );
+            $prevSalePaid = (float) ($prev->paid_amount ?? 0);
+            $prevActualPaid = max(
+                0,
+                $prevSalePaid - $prevOldTotal
+            );
+            $prevPaid = round(
+                $prevActualPaid + $prevReceived,
+                2
+            );
+            $previousDue += ($prevNet - $prevPaid);
+        }
 
-//     $totalSaleAmount = $lastSalesData->sum('total');
-//     $totalSalePaid   = $lastSalesData->sum('paid');
-//     $totalSaleDue    = $lastSalesData->sum('due');
-
-//     $html = view('sale.partial_payment_pdf', [
-//         'sale'          => $sale,
-//         'companyInfo'   => $companyInfo,
-//         'discount'      => $discount,
-//         'receivedTotal' => $receivedTotal,
-//         'netTotal'      => $netTotal,
-//         'totalPaid'     => $totalPaid,
-//         'currentDue'    => $currentDue,
-//         'previousDue'   => $previousDue,
-//         'totalDue'      => $totalDue,
-//         'oldProducts'   => $oldProducts,
-//         'oldTotal'      => $oldTotal,
-//         'lastSalesData' => $lastSalesData,
-//         'totalSaleAmount' => $totalSaleAmount,
-//         'totalSalePaid'   => $totalSalePaid,
-//         'totalSaleDue'    => $totalSaleDue,
-//     ])->render();
-
-//     $mpdf = new \Mpdf\Mpdf([
-//         'mode' => 'utf-8',
-//         'format' => 'A4',
-//         'autoScriptToLang' => true,
-//         'autoLangToFont' => true,
-//         'fontDir' => array_merge(
-//             (new \Mpdf\Config\ConfigVariables())->getDefaults()['fontDir'],
-//             [public_path('fonts')]
-//         ),
-//         'fontdata' => (new \Mpdf\Config\FontVariables())->getDefaults()['fontdata'] + [
-//             'solaimanlipi' => [
-//                 'R' => 'SolaimanLipi.ttf',
-//             ]
-//         ],
-//         'default_font' => 'solaimanlipi',
-//         'margin_top' => 10,
-//         'margin_bottom' => 10,
-//         'margin_left' => 10,
-//         'margin_right' => 10,
-//     ]);
-
-//     $mpdf->WriteHTML($html);
-//     return response(
-//         $mpdf->Output('Partial_Payment_' . $sale->invoice_no . '.pdf', 'S'),
-//         200,
-//         [
-//             'Content-Type' => 'application/pdf',
-//             'Content-Disposition' => 'inline; filename="Partial_Payment_' . $sale->invoice_no . '.pdf"',
-//         ]
-//     );
-// }
-
-
-public function partialPaymentPdf($id)
-{
-    /*
-    |--------------------------------------------------------------------------
-    | Load Sale Information
-    |--------------------------------------------------------------------------
-    */
-
-    $sale = Sales::with([
-        'customer',
-        'details.product',
-        'oldProductPurchases.details.oldProduct',
-        'receivedPayments',
-    ])->findOrFail($id);
-
-    $companyInfo = DB::table('company_info')->first();
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Old Product Total Helper
-    |--------------------------------------------------------------------------
-    */
-
-    $getOldProductTotal = function ($sale) {
-
-        $total = 0;
-
-        foreach ($sale->oldProductPurchases ?? [] as $purchase) {
-
-            foreach ($purchase->details ?? [] as $item) {
-
+        $previousDue = round($previousDue, 2);
+        $customerTotalDue = round(
+            $previousDue + $currentDue,
+            2
+        );
+        $totalDue = $customerTotalDue;
+        $oldProducts = collect();
+        foreach ($sale->oldProductPurchases as $purchase) {
+            foreach ($purchase->details as $item) {
                 $qty = (float) ($item->qty ?? 0);
                 $price = (float) ($item->price ?? 0);
+                $line = round(
+                    $qty * $price,
+                    2
+                );
 
-                $total += ($qty * $price);
+                $oldProducts->push((object) [
+                    'product_name' => $item->oldProduct->product_name
+                        ?? 'Old Product',
+                    'qty' => $qty,
+                    'price' => $price,
+                    'total' => $line,
+                ]);
             }
         }
 
-        return round($total, 2);
-    };
+        $lastSales = Sales::with([
+            'receivedPayments',
+            'oldProductPurchases.details.oldProduct',
+        ])
+            ->where('customer_id', $sale->customer_id)
+            ->orderBy('sale_date', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->take(10)
+            ->get();
 
 
-    /*
-    |--------------------------------------------------------------------------
-    | Current Invoice Calculation
-    |--------------------------------------------------------------------------
-    */
-
-    $discount = (float) ($sale->discount_amount ?? 0);
-
-    // পুরাতন পণ্যের মোট মূল্য
-    $oldTotal = $getOldProductTotal($sale);
-
-    // বর্তমান চালানের মোট (Discount বাদ দিয়ে)
-    $netTotal = round(
-        (float) ($sale->total_amount ?? 0) - $discount,
-        2
-    );
-
-    // Received Payments
-    $receivedTotal = (float) $sale->receivedPayments->sum('amount');
-
-    // Sales Table-এর Paid Amount
-    $salePaidAmount = (float) ($sale->paid_amount ?? 0);
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Actual Payment Calculation
-    |--------------------------------------------------------------------------
-    | এই হিসাব ধরে নেওয়া হয়েছে যে পুরাতন পণ্যের মূল্য
-    | sales.paid_amount-এর মধ্যে আগে থেকেই অন্তর্ভুক্ত।
-    |
-    | তাই পুরাতন পণ্যের মূল্য দ্বিতীয়বার Payment হিসেবে
-    | গণনা করা হবে না।
-    */
-
-    $actualSalePaid = max(
-        0,
-        $salePaidAmount - $oldTotal
-    );
-
-    // প্রকৃত মোট পরিশোধ
-    $totalPaid = round(
-        $actualSalePaid + $receivedTotal,
-        2
-    );
-
-    // বর্তমান চালানের বাকি
-    // Negative Due অনুমোদিত
-    $currentDue = round(
-        $netTotal - $totalPaid,
-        2
-    );
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Previous Customer Due Calculation
-    |--------------------------------------------------------------------------
-    */
-
-    $previousSales = Sales::with([
-        'receivedPayments',
-        'oldProductPurchases.details.oldProduct',
-    ])
-        ->where('customer_id', $sale->customer_id)
-        ->where('id', '!=', $sale->id)
-        ->get();
-
-    $previousDue = 0;
-
-    foreach ($previousSales as $prev) {
-
-        $prevOldTotal = $getOldProductTotal($prev);
-
-        $prevReceived = (float) $prev->receivedPayments->sum('amount');
-
-        $prevDiscount = (float) ($prev->discount_amount ?? 0);
-
-        $prevNet = round(
-            (float) ($prev->total_amount ?? 0) - $prevDiscount,
-            2
-        );
-
-        $prevSalePaid = (float) ($prev->paid_amount ?? 0);
-
-        // পুরাতন পণ্যের মূল্য বাদ দিয়ে প্রকৃত পেমেন্ট
-        $prevActualPaid = max(
-            0,
-            $prevSalePaid - $prevOldTotal
-        );
-
-        // পূর্ববর্তী চালানের প্রকৃত মোট পরিশোধ
-        $prevPaid = round(
-            $prevActualPaid + $prevReceived,
-            2
-        );
-
-        // Negative Due সহ হিসাব
-        $previousDue += ($prevNet - $prevPaid);
-    }
-
-    $previousDue = round($previousDue, 2);
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Customer Total Due
-    |--------------------------------------------------------------------------
-    | এটি বর্তমান চালান এবং পূর্ববর্তী সব চালানের সম্মিলিত বাকি।
-    */
-
-    $customerTotalDue = round(
-        $previousDue + $currentDue,
-        2
-    );
-
-    // Compatibility: পুরাতন View-তে totalDue থাকলে সেটিও কাজ করবে
-    $totalDue = $customerTotalDue;
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Old Product List
-    |--------------------------------------------------------------------------
-    */
-
-    $oldProducts = collect();
-
-    foreach ($sale->oldProductPurchases as $purchase) {
-
-        foreach ($purchase->details as $item) {
-
-            $qty = (float) ($item->qty ?? 0);
-
-            $price = (float) ($item->price ?? 0);
-
-            $line = round(
-                $qty * $price,
+        $lastSalesData = $lastSales->map(function ($s) use (
+            $sale,
+            $getOldProductTotal
+        ) {
+            $oldProductTotal = $getOldProductTotal($s);
+            $received = (float) $s->receivedPayments->sum('amount');
+            $discount = (float) ($s->discount_amount ?? 0);
+            $net = round(
+                (float) ($s->total_amount ?? 0) - $discount,
+                2
+            );
+            $salePaid = (float) ($s->paid_amount ?? 0);
+            $actualPaid = max(
+                0,
+                $salePaid - $oldProductTotal
+            );
+            $paid = round(
+                $actualPaid + $received,
+                2
+            );
+            $due = round(
+                $net - $paid,
                 2
             );
 
-            $oldProducts->push((object) [
+            return [
+                'invoice' => $s->invoice_no,
+                'date' => $s->sale_date,
+                'total' => $net,
+                'paid' => $paid,
+                'due' => $due,
+                'is_current' => $s->id == $sale->id,
+            ];
+        });
 
-                'product_name' => $item->oldProduct->product_name
-                    ?? 'Old Product',
+        $totalSaleAmount = round(
+            $lastSalesData->sum('total'),
+            2
+        );
+        $totalSalePaid = round(
+            $lastSalesData->sum('paid'),
+            2
+        );
+        $totalSaleDue = round(
+            $lastSalesData->sum('due'),
+            2
+        );
 
-                'qty' => $qty,
+        $html = view('sale.partial_payment_pdf', [
+            'sale' => $sale,
+            'companyInfo' => $companyInfo,
+            'discount' => $discount,
+            'receivedTotal' => $receivedTotal,
+            'netTotal' => $netTotal,
+            'totalPaid' => $totalPaid,
+            'currentDue' => $currentDue,
+            'previousDue' => $previousDue,
+            'totalDue' => $totalDue,
+            'customerTotalDue' => $customerTotalDue,
+            'oldProducts' => $oldProducts,
+            'oldTotal' => $oldTotal,
+            'lastSalesData' => $lastSalesData,
+            'totalSaleAmount' => $totalSaleAmount,
+            'totalSalePaid' => $totalSalePaid,
+            'totalSaleDue' => $totalSaleDue,
+        ])->render();
 
-                'price' => $price,
-
-                'total' => $line,
-            ]);
+        $defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
+        $fontDirs = $defaultConfig['fontDir'];
+        $defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
+        $fontData = $defaultFontConfig['fontdata'];
+        $tempDir = storage_path('app/mpdf-temp');
+        if (!is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
         }
-    }
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Last 10 Sales
-    |--------------------------------------------------------------------------
-    */
-
-    $lastSales = Sales::with([
-        'receivedPayments',
-        'oldProductPurchases.details.oldProduct',
-    ])
-        ->where('customer_id', $sale->customer_id)
-        ->orderBy('sale_date', 'DESC')
-        ->orderBy('id', 'DESC')
-        ->take(10)
-        ->get();
-
-
-    $lastSalesData = $lastSales->map(function ($s) use (
-        $sale,
-        $getOldProductTotal
-    ) {
-
-        // পুরাতন পণ্যের মূল্য
-        $oldProductTotal = $getOldProductTotal($s);
-
-        // Received Payments
-        $received = (float) $s->receivedPayments->sum('amount');
-
-        // Discount
-        $discount = (float) ($s->discount_amount ?? 0);
-
-        // Invoice Net Total
-        $net = round(
-            (float) ($s->total_amount ?? 0) - $discount,
-            2
-        );
-
-        // Sales Paid Amount
-        $salePaid = (float) ($s->paid_amount ?? 0);
-
-        // পুরাতন পণ্যের মূল্য বাদ দিয়ে প্রকৃত পেমেন্ট
-        $actualPaid = max(
-            0,
-            $salePaid - $oldProductTotal
-        );
-
-        // প্রকৃত মোট পরিশোধ
-        $paid = round(
-            $actualPaid + $received,
-            2
-        );
-
-        // Invoice Due
-        $due = round(
-            $net - $paid,
-            2
-        );
-
-        return [
-
-            'invoice' => $s->invoice_no,
-
-            'date' => $s->sale_date,
-
-            'total' => $net,
-
-            'paid' => $paid,
-
-            'due' => $due,
-
-            'is_current' => $s->id == $sale->id,
-        ];
-    });
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Last 10 Sales Summary
-    |--------------------------------------------------------------------------
-    | এই তিনটি ভেরিয়েবল শুধু সর্বশেষ ১০টি বিক্রয়ের জন্য।
-    | Customer Total Due-এর সঙ্গে এগুলোর কোনো সম্পর্ক নেই।
-    */
-
-    $totalSaleAmount = round(
-        $lastSalesData->sum('total'),
-        2
-    );
-
-    $totalSalePaid = round(
-        $lastSalesData->sum('paid'),
-        2
-    );
-
-    $totalSaleDue = round(
-        $lastSalesData->sum('due'),
-        2
-    );
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Render PDF View
-    |--------------------------------------------------------------------------
-    */
-
-    $html = view('sale.partial_payment_pdf', [
-
-        'sale' => $sale,
-
-        'companyInfo' => $companyInfo,
-
-        'discount' => $discount,
-
-        'receivedTotal' => $receivedTotal,
-
-        'netTotal' => $netTotal,
-
-        'totalPaid' => $totalPaid,
-
-        'currentDue' => $currentDue,
-
-        'previousDue' => $previousDue,
-
-        'totalDue' => $totalDue,
-
-        // গ্রাহকের প্রকৃত সর্বমোট বাকি
-        'customerTotalDue' => $customerTotalDue,
-
-        'oldProducts' => $oldProducts,
-
-        'oldTotal' => $oldTotal,
-
-        'lastSalesData' => $lastSalesData,
-
-        // সর্বশেষ ১০টি বিক্রয়ের হিসাব
-        'totalSaleAmount' => $totalSaleAmount,
-
-        'totalSalePaid' => $totalSalePaid,
-
-        'totalSaleDue' => $totalSaleDue,
-
-    ])->render();
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | mPDF Bangla Font Configuration
-    |--------------------------------------------------------------------------
-    */
-
-    $defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
-
-    $fontDirs = $defaultConfig['fontDir'];
-
-    $defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
-
-    $fontData = $defaultFontConfig['fontdata'];
-
-    // mPDF Temporary Directory
-    $tempDir = storage_path('app/mpdf-temp');
-
-    if (!is_dir($tempDir)) {
-        mkdir($tempDir, 0755, true);
-    }
-
-    $mpdf = new \Mpdf\Mpdf([
-
-        'mode' => 'utf-8',
-
-        'format' => 'A4',
-
-        'autoScriptToLang' => true,
-
-        'autoLangToFont' => true,
-
-        'fontDir' => array_merge(
-            $fontDirs,
-            [public_path('fonts')]
-        ),
-
-        'fontdata' => $fontData + [
-
-            'solaimanlipi' => [
-                'R' => 'SolaimanLipi.ttf',
+        $mpdf = new \Mpdf\Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4',
+            'autoScriptToLang' => true,
+            'autoLangToFont' => true,
+            'fontDir' => array_merge(
+                $fontDirs,
+                [public_path('fonts')]
+            ),
+            'fontdata' => $fontData + [
+                'solaimanlipi' => [
+                    'R' => 'SolaimanLipi.ttf',
+                ],
             ],
+            'default_font' => 'solaimanlipi',
+            'margin_top' => 10,
+            'margin_bottom' => 10,
+            'margin_left' => 10,
+            'margin_right' => 10,
+            'tempDir' => $tempDir,
 
-        ],
+        ]);
 
-        'default_font' => 'solaimanlipi',
+        $mpdf->WriteHTML($html);
+        return response(
+            $mpdf->Output(
+                'Partial_Payment_' . $sale->invoice_no . '.pdf',
+                'S'
+            ),
+            200,
+            [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' =>
+                    'inline; filename="Partial_Payment_' .
+                    $sale->invoice_no . '.pdf"',
 
-        'margin_top' => 10,
-
-        'margin_bottom' => 10,
-
-        'margin_left' => 10,
-
-        'margin_right' => 10,
-
-        'tempDir' => $tempDir,
-
-    ]);
-
-    $mpdf->WriteHTML($html);
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Return PDF
-    |--------------------------------------------------------------------------
-    */
-
-    return response(
-
-        $mpdf->Output(
-            'Partial_Payment_' . $sale->invoice_no . '.pdf',
-            'S'
-        ),
-
-        200,
-
-        [
-
-            'Content-Type' => 'application/pdf',
-
-            'Content-Disposition' =>
-                'inline; filename="Partial_Payment_' .
-                $sale->invoice_no . '.pdf"',
-
-        ]
-    );
-}
+            ]
+        );
+    }
 
 public function transactionHistory(Request $request)
     {

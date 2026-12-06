@@ -10,36 +10,53 @@ class SupplierPayment extends Model
 {
     use HasFactory;
 
+    protected $table = 'supplier_payments';
+
     protected $fillable = [
-        'supplier_id', 'purchase_id', 'amount', 'payment_date', 'BankName', 'account_number', 'payment_method', 'cheque_number', 'transaction_number', 'cheque_image', 'deposit_slip', 'note', 'reason'
+        'supplier_id',
+        'purchase_id',
+        'amount',
+        'payment_date',
+        'BankName',
+        'account_number',
+        'payment_method',
+        'cheque_number',
+        'transaction_number',
+        'cheque_image',
+        'deposit_slip',
+        'note',
+        'reason',
     ];
 
     protected $casts = [
-    'payment_date' => 'datetime:Y-m-d',
+        'payment_date' => 'date:Y-m-d',
+        'amount' => 'decimal:2',
     ];
+
+    protected $appends = ['due_after'];
 
     public function supplier()
     {
         return $this->belongsTo(Supplier::class);
     }
-    protected $table = 'supplier_payments';
+
+    public function purchase()
+    {
+        return $this->belongsTo(Purchase::class, 'purchase_id');
+    }
+
     public function paymentDetails()
     {
         return $this->hasManyThrough(
             PurchaseDetail::class,
             Purchase::class,
-            'id', // purchases.id
-            'purchase_id', // purchase_details.purchase_id
-            'purchase_id', // supplier_payments.purchase_id
+            'id',
+            'purchase_id',
+            'purchase_id',
             'id'
         );
     }
-    public function purchase()
-    {
-        return $this->belongsTo(Purchase::class, 'purchase_id');
-    }
-    
-    protected $appends = ['due_after'];
+
     public function getDueAfterAttribute()
     {
         if (!$this->purchase) {

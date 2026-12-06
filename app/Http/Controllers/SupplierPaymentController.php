@@ -13,59 +13,44 @@ use App\Models\PurchaseReturn;
 class SupplierPaymentController extends Controller
 {
    public function index(Request $request)
-{
-    $query = SupplierPayment::with([
-        'supplier',
-        'purchase.payments'
-    ]);
-
-    // 🔍 Supplier Name Search
-    if ($request->search) {
-        $query->whereHas('supplier', function ($q) use ($request) {
-            $q->where('supplier_name', 'like', '%' . $request->search . '%');
-        });
-    }
-
-    // 🔍 Supplier ID filter
-    if ($request->supplier_id) {
-        $query->where('supplier_id', $request->supplier_id);
-    }
-
-    // 📅 Date Filter
-    if ($request->from_date) {
-        $query->whereDate('payment_date', '>=', $request->from_date);
-    }
-    if ($request->to_date) {
-        $query->whereDate('payment_date', '<=', $request->to_date);
-    }
-
-    // Pagination
-    $payments = $query->orderBy('payment_date','desc')
-        ->paginate(15)
-        ->withQueryString();
-
-    // 🧮 Due Calculation: Shipping বাদ + Partial payments
-    $payments->getCollection()->transform(function ($payment) {
-
-        if ($payment->purchase) {
-            $totalWithoutShipping = ($payment->purchase->total_amount ?? 0) - ($payment->purchase->shipping_amount ?? 0);
-
-            // Partial payments BEFORE or equal this payment date
-            $paidSoFar = $payment->purchase->payments
-                ->where('payment_date', '<=', $payment->payment_date)
-                ->sum('amount');
-
-            $payment->due_after = $totalWithoutShipping - $paidSoFar;
-
-        } else {
-            $payment->due_after = 0;
+    {
+        $query = SupplierPayment::with([
+            'supplier',
+            'purchase.payments'
+        ]);
+        if ($request->search) {
+            $query->whereHas('supplier', function ($q) use ($request) {
+                $q->where('supplier_name', 'like', '%' . $request->search . '%');
+            });
+        }
+        if ($request->supplier_id) {
+            $query->where('supplier_id', $request->supplier_id);
+        }
+        if ($request->from_date) {
+            $query->whereDate('payment_date', '>=', $request->from_date);
+        }
+        if ($request->to_date) {
+            $query->whereDate('payment_date', '<=', $request->to_date);
         }
 
-        return $payment;
-    });
-
-    return view('supplier_payment.index', compact('payments'));
-}
+        // Pagination
+        $payments = $query->orderBy('payment_date','desc')
+            ->paginate(15)
+            ->withQueryString();
+        $payments->getCollection()->transform(function ($payment) {
+            if ($payment->purchase) {
+                $totalWithoutShipping = ($payment->purchase->total_amount ?? 0) - ($payment->purchase->shipping_amount ?? 0);
+                $paidSoFar = $payment->purchase->payments
+                    ->where('payment_date', '<=', $payment->payment_date)
+                    ->sum('amount');
+                $payment->due_after = $totalWithoutShipping - $paidSoFar;
+            } else {
+                $payment->due_after = 0;
+            }
+            return $payment;
+        });
+        return view('supplier_payment.index', compact('payments'));
+    }
 
     public function create()
     {
@@ -116,7 +101,7 @@ class SupplierPaymentController extends Controller
                 'account_number'     => $request->account_number ?? null,
                 'cheque_number'      => $request->cheque_number ?? null,
                 'transaction_number' => $request->transaction_number ?? null,
-                'note'               => $request->purchase_id ? 'Invoice Payment' : 'Advance Payment',
+                'note'               => $request->purchase_id ? 'Invoice Payment' : 'Partial Payment',
                 'reason'             => $request->reason ?? null,
             ];
 
@@ -130,19 +115,15 @@ class SupplierPaymentController extends Controller
 
             $payment = SupplierPayment::create($data);
             $amount = $request->amount;
-
             if ($request->purchase_id) {
                 $purchase = Purchase::find($request->purchase_id);
                 $paid = $purchase->payments()->sum('amount');
                 $due = $purchase->total_amount - $paid;
-                if ($amount > $due) {
-                    $amount = $due;
-                }
+                if ($amount > $due) {$amount = $due;}
             } else {
                 // Advance Payment: Apply to oldest unpaid invoices
                 $dues = Purchase::where('supplier_id', $request->supplier_id)
-                            ->orderBy('date')
-                            ->get();
+                            ->orderBy('date')->get();
                 foreach ($dues as $p) {
                     $paid = $p->payments()->sum('amount');
                     $due = $p->total_amount - $paid;
@@ -163,8 +144,6 @@ class SupplierPaymentController extends Controller
         $payment = SupplierPayment::with(['supplier', 'purchase'])->findOrFail($id);
         $supplier = $payment->supplier;
         $supplier_id = $supplier->id;
-
-        // ====== Ledger এর মতো একই ফর্মুলা ======
         $totalPurchase = \App\Models\Purchase::where('supplier_id', $supplier_id)
                             ->sum('subtotal');
         $totalPaid = \App\Models\SupplierPayment::where('supplier_id', $supplier_id)
@@ -173,12 +152,10 @@ class SupplierPaymentController extends Controller
                             ->sum('total_amount');
         $totalPaidWithReturn = $totalPaid + $totalReturn;
         $balance = $totalPurchase - $totalPaid - $totalReturn;
-        // ====== এই Invoice এর আলাদা Due ======
         $invoiceDue = null;
         if ($payment->purchase) {
             $invoicePaid = \App\Models\SupplierPayment::where('purchase_id', $payment->purchase_id)
                                 ->sum('amount');
-            // ⚠️ purchase_returns এ purchase_id নেই, তাই invoice-level return বাদ
             $invoiceDue = $payment->purchase->subtotal - $invoicePaid;
         }
 
@@ -234,7 +211,6 @@ class SupplierPaymentController extends Controller
             ];
 
             /* ===== File Upload ===== */
-
             // Cheque Image
             if ($request->hasFile('cheque_image')) {
                 // (optional) delete old file
@@ -297,269 +273,204 @@ class SupplierPaymentController extends Controller
 
     public function supplierInvoices($id)
     {
-
-    $purchases = Purchase::with('payments')
-        ->where('supplier_id',$id)
-        ->orderBy('date','desc')
-        ->get()
-        ->map(function($purchase){
-            $paid = $purchase->payments->sum('amount');
-            $due = $purchase->total_amount - $paid;
-            return [
-                'id' => $purchase->id,
-                'Invoice_no' => $purchase->Invoice_no,
-                'due_amount' => $due
-            ];
-
-        })
-        ->filter(function($purchase){
-            return $purchase['due_amount'] > 0;
-        })
-        ->values();
-    return response()->json($purchases);
-
+        $purchases = Purchase::with('payments')
+            ->where('supplier_id',$id)
+            ->orderBy('date','desc')
+            ->get()
+            ->map(function($purchase){
+                $paid = $purchase->payments->sum('amount');
+                $due = $purchase->total_amount - $paid;
+                return [
+                    'id' => $purchase->id,
+                    'Invoice_no' => $purchase->Invoice_no,
+                    'due_amount' => $due
+                ];
+            })
+            ->filter(function($purchase){
+                return $purchase['due_amount'] > 0;
+            })
+            ->values();
+        return response()->json($purchases);
     }
 
-    // public function ledger(Request $request, $id)
-    // {
-    //     $supplier_id = $request->get('supplier_id', $id);
-    //     $supplier = Supplier::findOrFail($supplier_id);
-    //     $from = $request->get('from');
-    //     $to   = $request->get('to');
-    //     /* ================= Purchases ================= */
-    //     $purchases = Purchase::where('supplier_id', $supplier_id)
-    //         ->when($from, fn($q)=>$q->where('date','>=',$from))
-    //         ->when($to, fn($q)=>$q->where('date','<=',$to))
-    //         ->select('Invoice_no','date','subtotal','shipping_amount')
-    //         ->get();
-    //     $purchaseRows = collect();
-    //     foreach($purchases as $p){
-    //         // Main Purchase
-    //         $purchaseRows->push([
-    //             'date'   => $p->date,
-    //             'note'   => 'Invoice: '.$p->Invoice_no,
-    //             'debit'  => $p->subtotal,
-    //             'credit' => 0,
-    //             'type'   => 'purchase'
-    //         ]);
-    //         // Shipping Row (Info Only)
-    //         if($p->shipping_amount > 0){
-    //             $purchaseRows->push([
-    //                 'date'   => $p->date,
-    //                 'note'   => 'Shipping (Inv: '.$p->Invoice_no.')',
-    //                 'debit'  => 0,
-    //                 'credit' => 0,
-    //                 'shipping' => $p->shipping_amount,
-    //                 'type'   => 'shipping'
-    //             ]);
-    //         }
-    //     }
+    
+public function ledger(Request $request, $id)
+{
+    $supplier_id = $request->get('supplier_id', $id);
+    $supplier = Supplier::findOrFail($supplier_id);
+    $from = $request->get('from');
+    $to   = $request->get('to');
 
-    //     /* ================= Payments ================= */
-    //     $payments = SupplierPayment::where('supplier_id', $supplier_id)
-    //         ->when($from, fn($q)=>$q->where('payment_date','>=',$from))
-    //         ->when($to, fn($q)=>$q->where('payment_date','<=',$to))
-    //         ->select('payment_date','amount','note')
-    //         ->get()
-    //         ->map(fn($pay)=>[
-    //             'date'   => $pay->payment_date,
-    //             'note'   => $pay->note ?? 'Payment',
-    //             'debit'  => 0,
-    //             'credit' => $pay->amount,
-    //             'type'   => 'payment'
-    //         ]);
-    //     /* ================= Returns ================= */
-    //     $returns = PurchaseReturn::where('supplier_id',$supplier_id)
-    //         ->when($from, fn($q)=>$q->where('return_date','>=',$from))
-    //         ->when($to, fn($q)=>$q->where('return_date','<=',$to))
-    //         ->select('return_no','return_date','total_amount')
-    //         ->get()
-    //         ->map(fn($r)=>[
-    //             'date'   => $r->return_date,
-    //             'note'   => 'Return: '.$r->return_no,
-    //             'debit'  => 0,
-    //             'credit' => $r->total_amount,
-    //             'type'   => 'return'
-    //         ]);
-    //     /* ================= Merge ================= */
-    //     $ledger = $purchaseRows
-    //                 ->merge($payments)
-    //                 ->merge($returns)
-    //                 ->sortBy('date')
-    //                 ->values();
-    //     /* ================= Summary ================= */
-    //     $totalPurchase = Purchase::where('supplier_id',$supplier_id)
-    //                         ->sum('subtotal');
-    //     $totalPaid = SupplierPayment::where('supplier_id',$supplier_id)
-    //                         ->sum('amount');
-    //     $totalReturn = PurchaseReturn::where('supplier_id',$supplier_id)
-    //                         ->sum('total_amount');
-    //     $totalPaidWithReturn = $totalPaid + $totalReturn;
-    //     $balance = $totalPurchase - $totalPaid - $totalReturn;
-    //     return view('supplier.ledger', compact(
-    //         'supplier',
-    //         'ledger',
-    //         'totalPurchase',
-    //         'totalPaid',
-    //         'totalReturn',
-    //         'totalPaidWithReturn',
-    //         'balance',
-    //         'from',
-    //         'to'
-    //     ));
-    // }
+    /*
+    |--------------------------------------------------------------------------
+    | Purchases
+    |--------------------------------------------------------------------------
+    */
 
+    $purchases = Purchase::where('supplier_id', $supplier_id)
+        ->when($from, fn($q) => $q->whereDate('date', '>=', $from))
+        ->when($to, fn($q) => $q->whereDate('date', '<=', $to))
+        ->select(
+            'Invoice_no',
+            'date',
+            'subtotal',
+            'shipping_amount'
+        )
+        ->get();
 
-    public function ledger(Request $request, $id)
-    {
-        $supplier_id = $request->get('supplier_id', $id);
-        $supplier = Supplier::findOrFail($supplier_id);
+    $purchaseRows = collect();
+    foreach ($purchases as $p) {
 
-        $from = $request->get('from');
-        $to   = $request->get('to');
+        // Main Purchase
+        $purchaseRows->push([
+            'date'     => $p->date,
+            'note'     => 'Invoice: ' . $p->Invoice_no,
+            'voucher'  => $p->Invoice_no,
+            'items'    => [],
+            'reason'   => null,
+            'debit'    => $p->subtotal,
+            'credit'   => 0,
+            'type'     => 'purchase',
+        ]);
 
-        /* ================= Purchases ================= */
+        // Shipping Row (Information Only)
+        if ((float) $p->shipping_amount > 0) {
 
-        $purchases = Purchase::where('supplier_id', $supplier_id)
-            ->when($from, fn($q) => $q->where('date', '>=', $from))
-            ->when($to, fn($q) => $q->where('date', '<=', $to))
-            ->select('Invoice_no', 'date', 'subtotal', 'shipping_amount')
-            ->get();
-
-        $purchaseRows = collect();
-
-        foreach ($purchases as $p) {
-
-            // Main Purchase
             $purchaseRows->push([
                 'date'     => $p->date,
-                'note'     => 'Invoice: ' . $p->Invoice_no,
+                'note'     => 'Shipping (Inv: ' . $p->Invoice_no . ')',
                 'voucher'  => $p->Invoice_no,
                 'items'    => [],
                 'reason'   => null,
-                'debit'    => $p->subtotal,
+                'debit'    => 0,
                 'credit'   => 0,
-                'type'     => 'purchase'
+                'shipping' => $p->shipping_amount,
+                'type'     => 'shipping',
             ]);
-
-            // Shipping Row (Info Only)
-            if ($p->shipping_amount > 0) {
-
-                $purchaseRows->push([
-                    'date'     => $p->date,
-                    'note'     => 'Shipping (Inv: ' . $p->Invoice_no . ')',
-                    'voucher'  => $p->Invoice_no,
-                    'items'    => [],
-                    'reason'   => null,
-                    'debit'    => 0,
-                    'credit'   => 0,
-                    'shipping' => $p->shipping_amount,
-                    'type'     => 'shipping'
-                ]);
-            }
         }
+    }
 
 
-        /* ================= Payments ================= */
-
-        $payments = SupplierPayment::where('supplier_id', $supplier_id)
-            ->when($from, fn($q) => $q->where('payment_date', '>=', $from))
-            ->when($to, fn($q) => $q->where('payment_date', '<=', $to))
-            ->select(
-                'payment_date',
-                'amount',
-                'note',
-                'reason'
-            )
-            ->get()
-            ->map(fn($pay) => [
-
-                'date'    => $pay->payment_date,
-                'note'    => $pay->note ?? 'Payment',
-                'voucher' => null,
-                'items'   => [],
-                'reason'  => $pay->reason,
-
-                'debit'   => 0,
-                'credit'  => $pay->amount,
-                'type'    => 'payment'
-
-            ]);
-
-
-        /* ================= Returns ================= */
-
-        $returns = PurchaseReturn::where('supplier_id', $supplier_id)
-            ->when($from, fn($q) => $q->where('return_date', '>=', $from))
-            ->when($to, fn($q) => $q->where('return_date', '<=', $to))
-            ->select('return_no', 'return_date', 'total_amount')
-            ->get()
-            ->map(fn($r) => [
-
-                'date'    => $r->return_date,
-                'note'    => 'Return: ' . $r->return_no,
-                'voucher' => $r->return_no,
-                'items'   => [],
-                'reason'  => null,
-
-                'debit'   => 0,
-                'credit'  => $r->total_amount,
-                'type'    => 'return'
-
-            ]);
+    /*
+    |--------------------------------------------------------------------------
+    | Supplier Payments
+    |--------------------------------------------------------------------------
+    */
+    $payments = SupplierPayment::where('supplier_id', $supplier_id)
+    ->when($from, fn($q) => $q->whereDate('payment_date', '>=', $from))
+    ->when($to, fn($q) => $q->whereDate('payment_date', '<=', $to))
+    ->select(
+        'payment_date',
+        'amount',
+        'note',
+        'reason'
+    )
+    ->get()
+    ->map(function ($pay) {
+        return [
+            'date'     => $pay->payment_date,
+            'note'     => $pay->note ?? 'Payment',
+            'voucher'  => null,
+            'items'    => [],
+            'reason'   => $pay->reason ?? '',
+            'debit'    => 0,
+            'credit'   => $pay->amount,
+            'type'     => 'payment',
+        ];
+    });
 
 
-        /* ================= Merge ================= */
-
-        $ledger = $purchaseRows
-            ->merge($payments)
-            ->merge($returns)
-            ->sortBy('date')
-            ->values();
-
-
-        /* ================= Running Balance ================= */
-
-        $runningBalance = 0;
-
-        $ledger = $ledger->map(function ($row) use (&$runningBalance) {
-
-            $runningBalance += ($row['debit'] ?? 0) - ($row['credit'] ?? 0);
-
-            $row['running_balance'] = $runningBalance;
-
-            return $row;
+    /*
+    |--------------------------------------------------------------------------
+    | Purchase Returns
+    |--------------------------------------------------------------------------
+    */
+    $returns = PurchaseReturn::where('supplier_id', $supplier_id)
+        ->when($from, fn($q) => $q->whereDate('return_date', '>=', $from))
+        ->when($to, fn($q) => $q->whereDate('return_date', '<=', $to))
+        ->select(
+            'return_no',
+            'return_date',
+            'total_amount'
+        )
+        ->get()
+        ->map(function ($r) {
+            return [
+                'date'     => $r->return_date,
+                'note'     => 'Return: ' . $r->return_no,
+                'voucher'  => $r->return_no,
+                'items'    => [],
+                'reason'   => null,
+                'debit'    => 0,
+                'credit'   => $r->total_amount,
+                'type'     => 'return',
+            ];
         });
 
 
-        /* ================= Summary ================= */
+    /*
+    |--------------------------------------------------------------------------
+    | Merge All Transactions
+    |--------------------------------------------------------------------------
+    */
 
-        $totalPurchase = Purchase::where('supplier_id', $supplier_id)
-            ->sum('subtotal');
-
-        $totalPaid = SupplierPayment::where('supplier_id', $supplier_id)
-            ->sum('amount');
-
-        $totalReturn = PurchaseReturn::where('supplier_id', $supplier_id)
-            ->sum('total_amount');
-
-        $totalPaidWithReturn = $totalPaid + $totalReturn;
-
-        $balance = $totalPurchase - $totalPaid - $totalReturn;
+    $ledger = $purchaseRows
+        ->merge($payments)
+        ->merge($returns)
+        ->sortBy('date')
+        ->values();
 
 
-        return view('supplier.ledger', compact(
-            'supplier',
-            'ledger',
-            'totalPurchase',
-            'totalPaid',
-            'totalReturn',
-            'totalPaidWithReturn',
-            'balance',
-            'from',
-            'to'
-        ));
-    }
+    /*
+    |--------------------------------------------------------------------------
+    | Running Balance
+    |--------------------------------------------------------------------------
+    */
+
+    $runningBalance = 0;
+    $ledger = $ledger->map(function ($row) use (&$runningBalance) {
+        $runningBalance +=
+            (float) ($row['debit'] ?? 0)
+            -
+            (float) ($row['credit'] ?? 0);
+        $row['running_balance'] = $runningBalance;
+        return $row;
+    });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Summary
+    |--------------------------------------------------------------------------
+    */
+    $totalPurchase = Purchase::where('supplier_id', $supplier_id)
+        ->sum('subtotal');
+    $totalPaid = SupplierPayment::where('supplier_id', $supplier_id)
+        ->sum('amount');
+    $totalReturn = PurchaseReturn::where('supplier_id', $supplier_id)
+        ->sum('total_amount');
+    $totalPaidWithReturn = $totalPaid + $totalReturn;
+    $balance = $totalPurchase - $totalPaid - $totalReturn;
+
+    /*
+    |--------------------------------------------------------------------------
+    | Return View
+    |--------------------------------------------------------------------------
+    */
+
+    return view('supplier.ledger', compact(
+        'supplier',
+        'ledger',
+        'totalPurchase',
+        'totalPaid',
+        'totalReturn',
+        'totalPaidWithReturn',
+        'balance',
+        'from',
+        'to'
+    ));
+}
+
 
     public function reportPdf(Request $request)
     {
