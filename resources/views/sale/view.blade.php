@@ -278,7 +278,7 @@
                 </div>
 
                 {{-- আংশিক পেমেন্ট ফর্ম --}}
-                <div class="no-print">
+                {{-- <div class="no-print">
                     <h3 class="section-title">আংশিক পেমেন্ট যোগ করুন</h3>
                     <form action="{{ route('sales.receivePayment', $sale->id) }}" method="POST" class="compact-form" id="receivePaymentForm">
                         @csrf
@@ -314,10 +314,10 @@
                     </form>
                 </div>
 
-                <hr class="divider">
+                <hr class="divider"> --}}
 
                 {{-- বিক্রয় ও ক্রেতার তথ্য --}}
-                <h3 class="section-title">বিক্রয়ের তথ্য</h3>
+                {{-- <h3 class="section-title">বিক্রয়ের তথ্য</h3> --}}
                 <div class="detail-grid">
                     <div class="detail-item"><strong>ইনভয়েস নং:</strong> {{ toBnTextDigits($sale->invoice_no) }}</div>
                     <div class="detail-item"><strong>বিক্রয়ের তারিখ:</strong> {{ toBnDate($sale->sale_date) }}</div>
@@ -441,6 +441,7 @@
                     <a href="{{ route('sale.partialPaymentPdf', $sale->id) }}" target="_blank" class="btn btn-success"><i class="fa fa-file-pdf"></i> ডাউনলোড</a>
                     <a href="{{ route('sale.editPartial', $sale->id) }}" class="btn btn-danger"><i class="fa fa-pen"></i> পেমেন্ট এডিট </a>
                     <a href="{{ route('sale.downloadPdf', ['id' => $sale->id, 'print_both' => 'true']) }}" target="_blank" class="btn btn-success"><i class="fa fa-print"></i> বিল ও চালান</a>
+                    <a href="{{ route('customer-payment.index', ['id' => $sale->id, 'print_both' => 'true']) }}" target="_blank" class="btn btn-success"><i class="fa fa-print"></i> কাস্টমার পেমেন্ট</a>
                     <button type="button" class="btn btn-warning" onclick="window.print()"><i class="fa fa-print"></i> প্রিন্ট</button>
                 </div>
             </div>

@@ -21,6 +21,7 @@ use App\Models\Category;
 use App\Models\CompanyInfo;
 use Illuminate\Support\Facades\File;
 use App\Models\OldProductExchange;
+use App\Models\PaymentAllocation;
 
 
 class SalesController extends Controller
@@ -349,6 +350,199 @@ class SalesController extends Controller
         return redirect()->route('sale.index')->with('success', 'Sale Created Successfully!');
     }
 
+    
+
+// public function view($id)
+//     {
+//         $sale = Sales::with([
+//             'customer',
+//             'details.product',
+//             'oldProductPurchases.details.oldProduct',
+//             'receivedPayments',
+//         ])->findOrFail($id);
+
+//         $company = CompanyInfo::getInfo();
+//         $receivedTotal = (float) $sale->receivedPayments->sum('amount');
+//         $totalPaid = (float) ($sale->paid_amount ?? 0) + $receivedTotal;
+//         $dueAmount = (float) $sale->total_amount - $totalPaid;
+//         $previousSales = Sales::with('receivedPayments')
+//             ->where('customer_id', $sale->customer_id)
+//             ->where('id', '!=', $sale->id)
+//             ->get();
+
+//         $previousDue = 0;
+
+//         foreach ($previousSales as $previousSale) {
+//             $previousPaidFromSale = (float) ($previousSale->paid_amount ?? 0);
+//             $previousPaidFromReceived = (float) $previousSale
+//                 ->receivedPayments
+//                 ->sum('amount');
+//             $previousTotalPaid = $previousPaidFromSale + $previousPaidFromReceived;
+//             $previousSaleDue = (float) $previousSale->total_amount - $previousTotalPaid;
+//             $previousDue += $previousSaleDue;
+//         }
+//         $grandDue = $previousDue + $dueAmount;
+//         return view('sale.view', compact(
+//             'sale',
+//             'company',
+//             'totalPaid',
+//             'dueAmount',
+//             'previousDue',
+//             'grandDue'
+//         ));
+//     }
+
+    public function view($id)
+{
+    // ==========================================
+    // CURRENT SALE
+    // ==========================================
+    $sale = Sales::with([
+        'customer',
+        'details.product',
+        'oldProductPurchases.details.oldProduct',
+        'receivedPayments',
+    ])->findOrFail($id);
+
+    $company = CompanyInfo::getInfo();
+
+    $customerId = $sale->customer_id;
+
+    // ==========================================
+    // CURRENT INVOICE PAYMENT
+    // Direct Payment + Advance Allocation
+    // ==========================================
+
+    // Direct Invoice Payment
+    // যে Payment-এর কোনো Allocation নেই
+    $directPaid = (float) SalesReceived::where(
+        'sale_id',
+        $sale->id
+    )
+        ->whereDoesntHave('allocations')
+        ->sum('amount');
+
+    // Advance Payment Allocation
+    $allocatedPaid = (float) PaymentAllocation::where(
+        'sale_id',
+        $sale->id
+    )->sum('amount');
+
+    // Total Current Invoice Paid
+    $totalPaid = round(
+        $directPaid + $allocatedPaid,
+        2
+    );
+
+    // Current Invoice Due
+    $dueAmount = round(
+        (float) $sale->total_amount - $totalPaid,
+        2
+    );
+
+
+    // ==========================================
+    // PREVIOUS INVOICE DUE
+    // ==========================================
+
+    $previousSales = Sales::where('customer_id', $customerId)
+        ->where('id', '!=', $sale->id)
+        ->get();
+
+    $previousDue = 0;
+
+    foreach ($previousSales as $previousSale) {
+
+        // Previous Direct Payment
+        $previousDirectPaid = (float) SalesReceived::where(
+            'sale_id',
+            $previousSale->id
+        )
+            ->whereDoesntHave('allocations')
+            ->sum('amount');
+
+        // Previous Advance Allocation
+        $previousAllocatedPaid = (float) PaymentAllocation::where(
+            'sale_id',
+            $previousSale->id
+        )->sum('amount');
+
+        // Previous Total Paid
+        $previousTotalPaid = round(
+            $previousDirectPaid + $previousAllocatedPaid,
+            2
+        );
+
+        // Previous Invoice Due
+        $previousSaleDue = round(
+            (float) $previousSale->total_amount - $previousTotalPaid,
+            2
+        );
+
+        $previousDue += $previousSaleDue;
+    }
+
+    $previousDue = round($previousDue, 2);
+
+
+    // ==========================================
+    // CUSTOMER UNALLOCATED ADVANCE
+    // ==========================================
+
+    // Customer-এর Invoice ছাড়া জমা দেওয়া Advance
+    $advanceReceived = (float) SalesReceived::where(
+        'customer_id',
+        $customerId
+    )
+        ->whereNull('sale_id')
+        ->sum('amount');
+
+    // Advance থেকে ইতোমধ্যে বরাদ্দ করা টাকা
+    $advanceAllocated = (float) PaymentAllocation::whereHas(
+        'payment',
+        function ($query) use ($customerId) {
+            $query->where('customer_id', $customerId)
+                ->whereNull('sale_id');
+        }
+    )->sum('amount');
+
+    // Remaining Unallocated Advance
+    $unallocatedAdvance = round(
+        $advanceReceived - $advanceAllocated,
+        2
+    );
+
+    // Negative advance should not occur
+    $unallocatedAdvance = max(0, $unallocatedAdvance);
+
+
+    // ==========================================
+    // CUSTOMER GRAND DUE
+    // ==========================================
+
+    $grandDue = round(
+        $previousDue
+        + $dueAmount
+        - $unallocatedAdvance,
+        2
+    );
+
+
+    // ==========================================
+    // RETURN VIEW
+    // ==========================================
+
+    return view('sale.view', compact(
+        'sale',
+        'company',
+        'totalPaid',
+        'dueAmount',
+        'previousDue',
+        'unallocatedAdvance',
+        'grandDue'
+    ));
+}
+    
     public function edit($id)
     {
         $sale = Sales::with([
@@ -1052,47 +1246,6 @@ public function update(Request $request, $id)
         ->with('success', 'Sale Updated Successfully');
 }
 
-
-
-    public function view($id)
-    {
-        $sale = Sales::with([
-            'customer',
-            'details.product',
-            'oldProductPurchases.details.oldProduct',
-            'receivedPayments',
-        ])->findOrFail($id);
-
-        $company = CompanyInfo::getInfo();
-        $receivedTotal = (float) $sale->receivedPayments->sum('amount');
-        $totalPaid = (float) ($sale->paid_amount ?? 0) + $receivedTotal;
-        $dueAmount = (float) $sale->total_amount - $totalPaid;
-        $previousSales = Sales::with('receivedPayments')
-            ->where('customer_id', $sale->customer_id)
-            ->where('id', '!=', $sale->id)
-            ->get();
-
-        $previousDue = 0;
-        foreach ($previousSales as $previousSale) {
-            $previousPaidFromSale = (float) ($previousSale->paid_amount ?? 0);
-            $previousPaidFromReceived = (float) $previousSale
-                ->receivedPayments
-                ->sum('amount');
-            $previousTotalPaid = $previousPaidFromSale + $previousPaidFromReceived;
-            $previousSaleDue = (float) $previousSale->total_amount - $previousTotalPaid;
-            $previousDue += $previousSaleDue;
-        }
-        $grandDue = $previousDue + $dueAmount;
-        return view('sale.view', compact(
-            'sale',
-            'company',
-            'totalPaid',
-            'dueAmount',
-            'previousDue',
-            'grandDue'
-        ));
-    }
-
     public function editPartial($id)
     {
         $sale = Sales::with([
@@ -1242,38 +1395,38 @@ public function update(Request $request, $id)
         }));
     }
 
-    public function receivePayment(Request $request, $id)
-    {
-        $request->validate([
-            'amount'          => 'required|numeric|min:1',
-            'received_method' => 'required|string',
-            'received_date'   => 'required|date',
-            'tracking_no'     => 'nullable|string',
-        ]);
+    // public function receivePayment(Request $request, $id)
+    // {
+    //     $request->validate([
+    //         'amount'          => 'required|numeric|min:1',
+    //         'received_method' => 'required|string',
+    //         'received_date'   => 'required|date',
+    //         'tracking_no'     => 'nullable|string',
+    //     ]);
 
-        DB::transaction(function () use ($request, $id) {
-            $sale = Sales::with('receivedPayments')->findOrFail($id);
-            $amount = (float)$request->amount;
-            if ($amount == 0) {
-                abort(422, 'Amount cannot be zero');
-            }
+    //     DB::transaction(function () use ($request, $id) {
+    //         $sale = Sales::with('receivedPayments')->findOrFail($id);
+    //         $amount = (float)$request->amount;
+    //         if ($amount == 0) {
+    //             abort(422, 'Amount cannot be zero');
+    //         }
 
-            SalesReceived::create([
-                'sale_id'         => $sale->id,
-                'customer_id'     => $sale->customer_id,
-                'received_date'   => $request->received_date,
-                'amount'          => $amount,
-                'received_method' => $request->received_method,
-                'received_type'   => 'Partial Received',
-                'tracking_no'     => $request->tracking_no,
-            ]);
+    //         SalesReceived::create([
+    //             'sale_id'         => $sale->id,
+    //             'customer_id'     => $sale->customer_id,
+    //             'received_date'   => $request->received_date,
+    //             'amount'          => $amount,
+    //             'received_method' => $request->received_method,
+    //             'received_type'   => 'Partial Received',
+    //             'tracking_no'     => $request->tracking_no,
+    //         ]);
 
-            $newTotalReceived = $sale->refresh()->receivedPayments->sum('amount');
-            $sale->update(['due_amount' => $sale->total_amount - $newTotalReceived]);
-        });
+    //         $newTotalReceived = $sale->refresh()->receivedPayments->sum('amount');
+    //         $sale->update(['due_amount' => $sale->total_amount - $newTotalReceived]);
+    //     });
 
-        return redirect()->route('sale.index')->with('success', 'Payment received successfully.');
-    }
+    //     return redirect()->route('sale.index')->with('success', 'Payment received successfully.');
+    // }
 
     public function downloadPdf($id)
     {
@@ -1801,58 +1954,265 @@ public function transactionHistory(Request $request)
     }
 
 
-public function transactionHistoryPdf($customerId)
+// public function transactionHistoryPdf($customerId)
+// {
+//     /*
+//     |--------------------------------------------------------------------------
+//     | Company Information
+//     |--------------------------------------------------------------------------
+//     | company_info টেবিল থেকে সরাসরি সঠিক কলামগুলো নেওয়া হচ্ছে।
+//     */
+
+//     $company = DB::table('company_info')->first();
+//     $customer = Customer::findOrFail($customerId);
+
+//     /*
+//     |--------------------------------------------------------------------------
+//     | Sales
+//     |--------------------------------------------------------------------------
+//     */
+
+//     $sales = Sales::with([
+//         'receivedPayments',
+//     ])
+//         ->where('customer_id', $customer->id)
+//         ->orderBy('sale_date')
+//         ->orderBy('id')
+//         ->get();
+
+//     $rows = [];
+
+//     foreach ($sales as $sale) {
+
+//         // বিক্রয়
+//         $rows[] = [
+//             'date'           => $sale->sale_date,
+//             'sort_order'     => 1,
+//             'sort_id'        => $sale->id,
+//             'invoice_no'     => $sale->invoice_no,
+//             'description'    => 'বিক্রয় / Invoice',
+//             'payment_method' => $sale->payment_method ?? '',
+//             'tracking_no'    => '',
+//             'debit'          => (float) ($sale->total_amount ?? 0),
+//             'credit'         => 0,
+//         ];
+
+//         // প্রাথমিক জমা
+//         if ((float) ($sale->paid_amount ?? 0) > 0) {
+
+//             $rows[] = [
+//                 'date'           => $sale->sale_date,
+//                 'sort_order'     => 2,
+//                 'sort_id'        => $sale->id,
+//                 'invoice_no'     => $sale->invoice_no,
+//                 'description'    => 'প্রাথমিক জমা',
+//                 'payment_method' => $sale->payment_method ?? '',
+//                 'tracking_no'    => '',
+//                 'debit'          => 0,
+//                 'credit'         => (float) $sale->paid_amount,
+//             ];
+//         }
+
+//         // পরবর্তী জমা
+//         foreach ($sale->receivedPayments as $payment) {
+
+//             $rows[] = [
+//                 'date'           => $payment->received_date,
+//                 'sort_order'     => 3,
+//                 'sort_id'        => $payment->id,
+//                 'invoice_no'     => $sale->invoice_no,
+//                 'description'    => 'পরবর্তী জমা',
+//                 'payment_method' => $payment->received_method ?? '',
+//                 'tracking_no'    => $payment->tracking_no ?? '',
+//                 'debit'          => 0,
+//                 'credit'         => (float) ($payment->amount ?? 0),
+//             ];
+//         }
+//     }
+
+//     $transactions = collect($rows)
+//         ->sortBy(function ($row) {
+//             $timestamp = $row['date']
+//                 ? (strtotime($row['date']) ?: 0)
+//                 : 0;
+//             return sprintf(
+//                 '%010d-%02d-%010d',
+//                 $timestamp,
+//                 $row['sort_order'],
+//                 $row['sort_id']
+//             );
+//         })
+//         ->values();
+//     $balance = 0;
+//     $transactions = $transactions->map(function ($row) use (&$balance) {
+//         $balance += (float) $row['debit'];
+//         $balance -= (float) $row['credit'];
+//         $row['balance'] = $balance;
+//         return $row;
+//     });
+
+//     $totalSales = (float) $transactions->sum('debit');
+//     $totalReceived = (float) $transactions->sum('credit');
+//     $dueAmount = $totalSales - $totalReceived;
+//     $reportGeneratedAt = \Carbon\Carbon::now('Asia/Dhaka')
+//         ->format('d-m-Y h:i A');
+//     $tempDir = storage_path('app/mpdf-temp');
+//     if (!is_dir($tempDir)) {
+//         mkdir($tempDir, 0755, true);
+//     }
+//     $fontPath = public_path('fonts');
+//     $banglaFontPath = $fontPath . '/SolaimanLipi.ttf';
+//     if (!file_exists($banglaFontPath)) {
+//         throw new \RuntimeException(
+//             'SolaimanLipi.ttf ফন্ট পাওয়া যায়নি: ' . $banglaFontPath
+//         );
+//     }
+//     $configVariables = new \Mpdf\Config\ConfigVariables();
+//     $fontVariables = new \Mpdf\Config\FontVariables();
+//     $defaultConfig = $configVariables->getDefaults();
+//     $defaultFontConfig = $fontVariables->getDefaults();
+//     $mpdf = new \Mpdf\Mpdf([
+//         'mode' => 'utf-8',
+//         'format' => 'A4',
+//         'orientation' => 'P',
+//         'margin_left' => 10,
+//         'margin_right' => 10,
+//         'margin_top' => 12,
+//         'margin_bottom' => 15,
+//         'tempDir' => $tempDir,
+//         'fontDir' => array_merge(
+//             $defaultConfig['fontDir'],
+//             [$fontPath]
+//         ),
+//         'fontdata' => array_merge(
+//             $defaultFontConfig['fontdata'],
+//             [
+//                 'solaimanlipi' => [
+//                     'R' => 'SolaimanLipi.ttf',
+//                     'useOTL' => 0xFF,
+//                     'useKashida' => 75,
+//                 ],
+//             ]
+//         ),
+
+//         'default_font' => 'solaimanlipi',
+//         'autoScriptToLang' => true,
+//         'autoLangToFont' => true,
+//         'default_font_size' => 11,
+//     ]);
+//     $mpdf->SetTitle('Customer Transaction History');
+//     $mpdf->SetAuthor(
+//         $company->company_name_bangla
+//             ?? $company->company_name_english
+//             ?? 'NTC Inventory'
+//     );
+
+//     $html = view(
+//         'sale.transaction-history-pdf',
+//         compact(
+//             'customer',
+//             'company',
+//             'transactions',
+//             'totalSales',
+//             'totalReceived',
+//             'dueAmount',
+//             'reportGeneratedAt'
+//         )
+//     )->render();
+
+//     $mpdf->WriteHTML($html);
+//     $fileName = 'customer-transaction-' . $customer->id . '.pdf';
+//     $pdfContent = $mpdf->Output($fileName, 'S');
+//     return response($pdfContent, 200, [
+//         'Content-Type' => 'application/pdf',
+//         'Content-Disposition' =>
+//             'inline; filename="' . $fileName . '"',
+
+//     ]);
+// }
+
+    public function transactionHistoryPdf($customerId)
 {
     /*
     |--------------------------------------------------------------------------
     | Company Information
     |--------------------------------------------------------------------------
-    | company_info টেবিল থেকে সরাসরি সঠিক কলামগুলো নেওয়া হচ্ছে।
     */
 
     $company = DB::table('company_info')->first();
 
     $customer = Customer::findOrFail($customerId);
 
+
     /*
     |--------------------------------------------------------------------------
-    | Sales
+    | Customer Sales
     |--------------------------------------------------------------------------
     */
 
-    $sales = Sales::with([
-        'receivedPayments',
-    ])
-        ->where('customer_id', $customer->id)
+    $sales = Sales::where('customer_id', $customer->id)
         ->orderBy('sale_date')
         ->orderBy('id')
         ->get();
 
+    // Invoice ID দিয়ে দ্রুত খুঁজে পাওয়ার জন্য
+    $salesById = $sales->keyBy('id');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Customer All Payments
+    |--------------------------------------------------------------------------
+    | sale_id NULL হলেও Payment সংগ্রহ হবে।
+    | অর্থাৎ Invoice ছাড়া Customer Advance-ও আসবে।
+    */
+
+    $payments = SalesReceived::with('allocations')
+        ->where('customer_id', $customer->id)
+        ->orderBy('received_date')
+        ->orderBy('id')
+        ->get();
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Transaction Rows
+    |--------------------------------------------------------------------------
+    */
+
     $rows = [];
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 1. Sales + Initial Payment
+    |--------------------------------------------------------------------------
+    */
 
     foreach ($sales as $sale) {
 
-        // বিক্রয়
+        // Invoice Sale / Debit
         $rows[] = [
             'date'           => $sale->sale_date,
             'sort_order'     => 1,
             'sort_id'        => $sale->id,
-            'invoice_no'     => $sale->invoice_no,
+            'invoice_no'     => $sale->invoice_no ?? '',
             'description'    => 'বিক্রয় / Invoice',
-            'payment_method' => $sale->payment_method ?? '',
+            'payment_method' => '',
             'tracking_no'    => '',
             'debit'          => (float) ($sale->total_amount ?? 0),
             'credit'         => 0,
         ];
 
-        // প্রাথমিক জমা
+
+        // Initial Payment / sales.paid_amount
         if ((float) ($sale->paid_amount ?? 0) > 0) {
 
             $rows[] = [
                 'date'           => $sale->sale_date,
                 'sort_order'     => 2,
                 'sort_id'        => $sale->id,
-                'invoice_no'     => $sale->invoice_no,
+                'invoice_no'     => $sale->invoice_no ?? '',
                 'description'    => 'প্রাথমিক জমা',
                 'payment_method' => $sale->payment_method ?? '',
                 'tracking_no'    => '',
@@ -1860,30 +2220,101 @@ public function transactionHistoryPdf($customerId)
                 'credit'         => (float) $sale->paid_amount,
             ];
         }
-
-        // পরবর্তী জমা
-        foreach ($sale->receivedPayments as $payment) {
-
-            $rows[] = [
-                'date'           => $payment->received_date,
-                'sort_order'     => 3,
-                'sort_id'        => $payment->id,
-                'invoice_no'     => $sale->invoice_no,
-                'description'    => 'পরবর্তী জমা',
-                'payment_method' => $payment->received_method ?? '',
-                'tracking_no'    => $payment->tracking_no ?? '',
-                'debit'          => 0,
-                'credit'         => (float) ($payment->amount ?? 0),
-            ];
-        }
     }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 2. All Customer Payments
+    |--------------------------------------------------------------------------
+    | Direct Invoice Payment এবং Invoice ছাড়া Advance Payment
+    | উভয়ই এখানে দেখানো হবে।
+    */
+
+    foreach ($payments as $payment) {
+
+        $invoiceNo = '';
+
+        /*
+        |--------------------------------------------------------------------------
+        | Direct Invoice Payment
+        |--------------------------------------------------------------------------
+        */
+
+        if (!empty($payment->sale_id)) {
+
+            $relatedSale = $salesById->get($payment->sale_id);
+
+            $invoiceNo = $relatedSale->invoice_no ?? '';
+
+            $description = 'পরবর্তী জমা';
+
+        } else {
+
+            /*
+            |--------------------------------------------------------------------------
+            | Customer Advance Payment
+            |--------------------------------------------------------------------------
+            */
+
+            $description = 'কাস্টমার অগ্রিম জমা';
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Advance Allocation Information
+        |--------------------------------------------------------------------------
+        | Advance কোন Invoice-এ বরাদ্দ হয়েছে তা বিবরণে দেখানো হবে।
+        | Allocation-কে দ্বিতীয়বার Credit করা হবে না।
+        */
+
+        $allocatedAmount = round(
+            (float) $payment->allocations->sum('amount'),
+            2
+        );
+
+        if (empty($payment->sale_id) && $allocatedAmount > 0) {
+
+            $description .= ' (ইনভয়েসে বরাদ্দ: '
+                . number_format($allocatedAmount, 2)
+                . ')';
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Payment Transaction
+        |--------------------------------------------------------------------------
+        */
+
+        $rows[] = [
+            'date'           => $payment->received_date,
+            'sort_order'     => 3,
+            'sort_id'        => $payment->id,
+            'invoice_no'     => $invoiceNo,
+            'description'    => $description,
+            'payment_method' => $payment->received_method ?? '',
+            'tracking_no'    => $payment->tracking_no ?? '',
+            'debit'          => 0,
+            'credit'         => (float) ($payment->amount ?? 0),
+        ];
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 3. Sort Transactions By Date
+    |--------------------------------------------------------------------------
+    */
 
     $transactions = collect($rows)
         ->sortBy(function ($row) {
 
             $timestamp = $row['date']
-                ? (strtotime($row['date']) ?: 0)
+                ? (strtotime((string) $row['date']) ?: 0)
                 : 0;
+
             return sprintf(
                 '%010d-%02d-%010d',
                 $timestamp,
@@ -1892,46 +2323,125 @@ public function transactionHistoryPdf($customerId)
             );
         })
         ->values();
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 4. Running Balance
+    |--------------------------------------------------------------------------
+    */
+
     $balance = 0;
+
     $transactions = $transactions->map(function ($row) use (&$balance) {
+
         $balance += (float) $row['debit'];
+
         $balance -= (float) $row['credit'];
-        $row['balance'] = $balance;
+
+        $row['balance'] = round($balance, 2);
+
         return $row;
     });
 
-    $totalSales = (float) $transactions->sum('debit');
-    $totalReceived = (float) $transactions->sum('credit');
-    $dueAmount = $totalSales - $totalReceived;
+
+    /*
+    |--------------------------------------------------------------------------
+    | 5. Summary
+    |--------------------------------------------------------------------------
+    */
+
+    $totalSales = round(
+        (float) $transactions->sum('debit'),
+        2
+    );
+
+    $totalReceived = round(
+        (float) $transactions->sum('credit'),
+        2
+    );
+
+    $dueAmount = round(
+        $totalSales - $totalReceived,
+        2
+    );
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Report Generated Date
+    |--------------------------------------------------------------------------
+    */
 
     $reportGeneratedAt = \Carbon\Carbon::now('Asia/Dhaka')
         ->format('d-m-Y h:i A');
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | 6. mPDF Temporary Directory
+    |--------------------------------------------------------------------------
+    */
+
     $tempDir = storage_path('app/mpdf-temp');
+
     if (!is_dir($tempDir)) {
+
         mkdir($tempDir, 0755, true);
     }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 7. SolaimanLipi Font
+    |--------------------------------------------------------------------------
+    */
+
     $fontPath = public_path('fonts');
+
     $banglaFontPath = $fontPath . '/SolaimanLipi.ttf';
+
     if (!file_exists($banglaFontPath)) {
+
         throw new \RuntimeException(
             'SolaimanLipi.ttf ফন্ট পাওয়া যায়নি: ' . $banglaFontPath
         );
     }
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | 8. mPDF Configuration
+    |--------------------------------------------------------------------------
+    */
+
     $configVariables = new \Mpdf\Config\ConfigVariables();
+
     $fontVariables = new \Mpdf\Config\FontVariables();
+
     $defaultConfig = $configVariables->getDefaults();
+
     $defaultFontConfig = $fontVariables->getDefaults();
+
+
     $mpdf = new \Mpdf\Mpdf([
+
         'mode' => 'utf-8',
+
         'format' => 'A4',
+
         'orientation' => 'P',
+
         'margin_left' => 10,
+
         'margin_right' => 10,
+
         'margin_top' => 12,
+
         'margin_bottom' => 15,
+
         'tempDir' => $tempDir,
+
         'fontDir' => array_merge(
             $defaultConfig['fontDir'],
             [$fontPath]
@@ -1957,6 +2467,13 @@ public function transactionHistoryPdf($customerId)
         'default_font_size' => 11,
     ]);
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | 9. PDF Information
+    |--------------------------------------------------------------------------
+    */
+
     $mpdf->SetTitle('Customer Transaction History');
 
     $mpdf->SetAuthor(
@@ -1965,9 +2482,10 @@ public function transactionHistoryPdf($customerId)
             ?? 'NTC Inventory'
     );
 
+
     /*
     |--------------------------------------------------------------------------
-    | Render Blade
+    | 10. Render Blade View
     |--------------------------------------------------------------------------
     */
 
@@ -1984,17 +2502,25 @@ public function transactionHistoryPdf($customerId)
         )
     )->render();
 
-    $mpdf->WriteHTML($html);
 
     /*
     |--------------------------------------------------------------------------
-    | PDF Output
+    | 11. Generate PDF
     |--------------------------------------------------------------------------
     */
+
+    $mpdf->WriteHTML($html);
 
     $fileName = 'customer-transaction-' . $customer->id . '.pdf';
 
     $pdfContent = $mpdf->Output($fileName, 'S');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 12. Return PDF
+    |--------------------------------------------------------------------------
+    */
 
     return response($pdfContent, 200, [
 
@@ -2005,8 +2531,6 @@ public function transactionHistoryPdf($customerId)
 
     ]);
 }
-
-
 
 
 }

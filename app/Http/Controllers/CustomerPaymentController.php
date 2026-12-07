@@ -95,12 +95,13 @@ class CustomerPaymentController extends Controller
      */
     public function store(Request $request)
     {
+        // dd($request->all());
         $validated = $request->validate([
             'customer_id' => 'required|exists:customers,id',
             'sale_id' => 'nullable|integer|exists:sales,id',
             'amount' => 'required|numeric|gt:0',
             'received_date' => 'required|date',
-            'received_method' => 'required|in:Cash,Cheque,Bank,Mobile Banking',
+            'received_method' => 'required|in:Cash,Cheque,Bank,Bkash,Rocket,Nagad,Mobile Banking',
             'tracking_no' => 'nullable|string|max:255',
         ]);
 
@@ -183,7 +184,7 @@ class CustomerPaymentController extends Controller
             'sale_id' => 'nullable|integer|exists:sales,id',
             'amount' => 'required|numeric|gt:0',
             'received_date' => 'required|date',
-            'received_method' => 'required|in:Cash,Cheque,Bank,Mobile Banking',
+            'received_method' => 'required|in:Cash,Cheque,Bank,Bkash,Rocket,Nagad,Mobile Banking',
             'tracking_no' => 'nullable|string|max:255',
         ]);
 
@@ -614,7 +615,7 @@ class CustomerPaymentController extends Controller
         $due = round($totalAmount - $totalReceived, 2);
 
         $sale->update([
-            'paid_amount' => $totalReceived,
+            // 'paid_amount' => $totalReceived,
             'due_amount' => $due,
             'received_type' => $totalReceived >= $totalAmount
                 ? 'Full'

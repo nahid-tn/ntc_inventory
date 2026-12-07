@@ -328,6 +328,46 @@ class SalesController extends Controller
         return redirect()->route('sale.index')->with('success', 'Sale Created Successfully!');
     }
 
+    public function view($id)
+    {
+        $sale = Sales::with([
+            'customer',
+            'details.product',
+            'oldProductPurchases.details.oldProduct',
+            'receivedPayments',
+        ])->findOrFail($id);
+
+        $company = CompanyInfo::getInfo();
+        $receivedTotal = (float) $sale->receivedPayments->sum('amount');
+        $totalPaid = (float) ($sale->paid_amount ?? 0) + $receivedTotal;
+        $dueAmount = (float) $sale->total_amount - $totalPaid;
+        $previousSales = Sales::with('receivedPayments')
+            ->where('customer_id', $sale->customer_id)
+            ->where('id', '!=', $sale->id)
+            ->get();
+
+        $previousDue = 0;
+
+        foreach ($previousSales as $previousSale) {
+            $previousPaidFromSale = (float) ($previousSale->paid_amount ?? 0);
+            $previousPaidFromReceived = (float) $previousSale
+                ->receivedPayments
+                ->sum('amount');
+            $previousTotalPaid = $previousPaidFromSale + $previousPaidFromReceived;
+            $previousSaleDue = (float) $previousSale->total_amount - $previousTotalPaid;
+            $previousDue += $previousSaleDue;
+        }
+        $grandDue = $previousDue + $dueAmount;
+        return view('sale.view', compact(
+            'sale',
+            'company',
+            'totalPaid',
+            'dueAmount',
+            'previousDue',
+            'grandDue'
+        ));
+    }
+    
     public function edit($id)
     {
         $sale = Sales::with([
@@ -825,73 +865,7 @@ class SalesController extends Controller
 //     ));
 // }
 
-    public function view($id)
-{
-    $sale = Sales::with([
-        'customer',
-        'details.product',
-        'oldProductPurchases.details.oldProduct',
-        'receivedPayments',
-    ])->findOrFail($id);
-
-    $company = CompanyInfo::getInfo();
-
-    /*
-    |--------------------------------------------------------------------------
-    | বর্তমান চালানের হিসাব
-    |--------------------------------------------------------------------------
-    | index() এর মতো:
-    | মোট পরিশোধ = paid_amount + receivedPayments এর মোট amount
-    */
-    $receivedTotal = (float) $sale->receivedPayments->sum('amount');
-
-    $totalPaid = (float) ($sale->paid_amount ?? 0) + $receivedTotal;
-
-    $dueAmount = (float) $sale->total_amount - $totalPaid;
-
-    /*
-    |--------------------------------------------------------------------------
-    | একই কাস্টমারের পূর্বের চালানগুলোর বাকি
-    |--------------------------------------------------------------------------
-    */
-    $previousSales = Sales::with('receivedPayments')
-        ->where('customer_id', $sale->customer_id)
-        ->where('id', '!=', $sale->id)
-        ->get();
-
-    $previousDue = 0;
-
-    foreach ($previousSales as $previousSale) {
-
-        $previousPaidFromSale = (float) ($previousSale->paid_amount ?? 0);
-
-        $previousPaidFromReceived = (float) $previousSale
-            ->receivedPayments
-            ->sum('amount');
-
-        $previousTotalPaid = $previousPaidFromSale + $previousPaidFromReceived;
-
-        $previousSaleDue = (float) $previousSale->total_amount - $previousTotalPaid;
-
-        $previousDue += $previousSaleDue;
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | কাস্টমারের সর্বমোট বাকি
-    |--------------------------------------------------------------------------
-    */
-    $grandDue = $previousDue + $dueAmount;
-
-    return view('sale.view', compact(
-        'sale',
-        'company',
-        'totalPaid',
-        'dueAmount',
-        'previousDue',
-        'grandDue'
-    ));
-}
+    
 
     public function editPartial($id)
     {

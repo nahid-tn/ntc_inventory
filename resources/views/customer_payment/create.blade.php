@@ -13,8 +13,7 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h4>Receive Customer Payment</h4>
 
-        <a href="{{ route('customer-payment.index') }}"
-           class="btn btn-secondary">
+        <a href="{{ route('customer-payment.index') }}" class="btn btn-secondary">
             <i class="fas fa-arrow-left"></i> Back
         </a>
     </div>
@@ -25,16 +24,11 @@
         </div>
 
         <div class="card-body">
-
             <form action="{{ route('customer-payment.store') }}"
                   method="POST">
-
                 @csrf
-
                 @include('customer_payment._form')
-
                 <hr>
-
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-save"></i>
                     Save Payment

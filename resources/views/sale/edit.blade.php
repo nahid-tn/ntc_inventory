@@ -193,13 +193,6 @@
                     <div class="section-card">
 
                         <h3 class="section-heading">নতুন পণ্য</h3>
-
-                        <div class="alert alert-info py-2">
-                            পণ্য খুঁজে না পেলে অটোকমপ্লিট তালিকা থেকে
-                            <strong>অন্যান্য (নতুন পণ্য হিসেবে যোগ করুন)</strong>
-                            নির্বাচন করুন।
-                        </div>
-
                         <div class="table-wrap">
                             <table class="table table-bordered" id="product_table">
                                 <thead>
