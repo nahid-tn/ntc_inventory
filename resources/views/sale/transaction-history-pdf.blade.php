@@ -472,23 +472,14 @@
     <thead>
 
         <tr>
-
             <th width="5%">ক্রমিক</th>
-
             <th width="12%">তারিখ</th>
-
             <th width="17%">ইনভয়েস</th>
-
             <th width="19%">বিবরণ</th>
-
             <th width="12%">পেমেন্ট মাধ্যম</th>
-
             <th width="12%">জমা (Credit)</th>
-
             <th width="12%">বিক্রয় (Debit)</th>
-
             <th width="11%">ব্যালেন্স</th>
-
         </tr>
 
     </thead>
@@ -504,12 +495,13 @@
                 </td>
 
                 <td class="center">
-                    {{ $bnDate($row['date']) }}
-                </td>
+    {{ $row['date'] ? strtr(\Carbon\Carbon::parse($row['date'])->format('d/m/Y'), [
+        '0'=>'০', '1'=>'১', '2'=>'২', '3'=>'৩', '4'=>'৪',
+        '5'=>'৫', '6'=>'৬', '7'=>'৭', '8'=>'৮', '9'=>'৯'
+    ]) : '-' }}
+</td>
 
-                <td class="center">
-                    {{ $row['invoice_no'] ?: '-' }}
-                </td>
+                <td class="center">{{ $row['invoice_no'] ? str_replace('INV-', '', $row['invoice_no']) : '-' }}</td>
 
                 <td>
                     {{ $row['description'] }}

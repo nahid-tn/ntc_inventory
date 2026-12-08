@@ -407,11 +407,11 @@
                                 <tr><th colspan="5" class="summary-label">বর্তমান চালানের বাকি:</th><td class="text-right paid">{{ toBnNumber(0, 2) }}</td></tr>
                             @endif
                             <tr>
-                                <th colspan="5" class="summary-label">পূর্বের চালানগুলোর মোট বাকি:</th>
+                                <th colspan="5" class="summary-label">পূর্বের মোট বাকি:</th>
                                 <td class="text-right {{ $previousDue > 0.009 ? 'negative' : 'paid' }}">{{ toBnNumber($previousDue, 2) }}</td>
                             </tr>
                             <tr>
-                                <th colspan="5" class="summary-label">কাস্টমারের মোট বাকি (পূর্বের বাকি + বর্তমান চালানের বাকি):</th>
+                                <th colspan="5" class="summary-label">কাস্টমারের মোট বাকি:</th>
                                 <td class="text-right {{ $grandDue > 0.009 ? 'negative' : 'paid' }}"><strong>{{ toBnNumber($grandDue, 2) }}</strong></td>
                             </tr>
                         </tbody>

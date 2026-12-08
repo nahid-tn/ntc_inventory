@@ -395,15 +395,12 @@
         <div style="font-size: 11px; border-top: 1px dashed #ccc; margin-top: 5px; padding-top: 3px;">
 
             <strong>মোট বাকি:</strong>
-
             <span style="color: {{ $customerDueTotals[$sale->customer_id] > 0 ? '#dc3545' : ($customerDueTotals[$sale->customer_id] < 0 ? '#dc3545' : '#28a745') }}">
-
                 @if($customerDueTotals[$sale->customer_id] < -0.009)
                     -{{ $bn(abs($customerDueTotals[$sale->customer_id]), 2) }}
                 @else
                     {{ $bn($customerDueTotals[$sale->customer_id], 2) }}
                 @endif
-
             </span>
         </div>
     @endif
