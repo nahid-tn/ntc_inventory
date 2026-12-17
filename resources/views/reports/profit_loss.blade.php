@@ -207,6 +207,24 @@
                         return number_format((float) ($amount ?? 0), 2);
                     };
 
+                    // ইংরেজি সংখ্যা থেকে বাংলা সংখ্যা
+                    $bn = function ($number, $decimals = 0) {
+                        $number = number_format((float) ($number ?? 0), $decimals, '.', ',');
+
+                        return strtr($number, [
+                            '0' => '০',
+                            '1' => '১',
+                            '2' => '২',
+                            '3' => '৩',
+                            '4' => '৪',
+                            '5' => '৫',
+                            '6' => '৬',
+                            '7' => '৭',
+                            '8' => '৮',
+                            '9' => '৯',
+                        ]);
+                    };
+
                     $profitClass = function ($amount) {
                         return (float) ($amount ?? 0) >= 0
                             ? 'profit-positive'
@@ -361,10 +379,16 @@
 
                     |
 
-                    <strong>নিট লাভ/ক্ষতি:</strong>
+                    <strong>নিট </strong>
 
-                    <span class="{{ $profitClass($netProfit) }}">
-                        {{ $money($netProfit) }}
+                   <span class="{{ $profitClass($netProfit) }}">
+                        @if($netProfit < 0)
+                            ক্ষতি: {{ $money(abs($netProfit)) }}
+                        @elseif($netProfit > 0)
+                            লাভ: {{ $money($netProfit) }}
+                        @else
+                            সমতা: {{ $money(0) }}
+                        @endif
                     </span>
                 </div>
 
@@ -375,52 +399,57 @@
 
                 <table>
                     <thead>
-                        <tr>
-                            <th style="width: auto">পণ্য</th>
-                            <th style="text-align: right">পরিমাণ</th>
-                            <th style="text-align: right">গড় ক্রয় মূল্য</th>
-                            <th style="text-align: right">মোট ক্রয়</th>
-                            <th style="text-align: right">গড় বিক্রয় মূল্য</th>
-                            <th style="text-align: right">মোট বিক্রয়</th>
-                            <th style="text-align: right">লাভ/ক্ষতি</th>
-                        </tr>
-                    </thead>
+    <tr>
+        <th style="width: 5%; text-align: center">ক্রমিক নং</th>
+        <th style="width: auto">পণ্য</th>
+        <th style="text-align: right">পরিমাণ</th>
+        <th style="text-align: right">গড় ক্রয় মূল্য</th>
+        <th style="text-align: right">মোট ক্রয়</th>
+        <th style="text-align: right">গড় বিক্রয় মূল্য</th>
+        <th style="text-align: right">মোট বিক্রয়</th>
+        <th style="text-align: right">লাভ/ক্ষতি</th>
+    </tr>
+</thead>
 
-                    <tbody>
-                    @forelse($newProducts as $product)
-                        @php
-                            $profit = (float) ($product->profit_loss ?? 0);
-                        @endphp
+<tbody>
+    @forelse($newProducts as $product)
+        @php
+            $profit = (float) ($product->profit_loss ?? 0);
+        @endphp
 
-                        <tr>
-                            <td style="text-align: left">{{ $product->product_name ?? '-' }}</td>
-                            <td style="text-align: right">{{ $money($product->total_qty ?? 0) }}</td>
-                            <td style="text-align: right">{{ $money($product->purchase_price ?? 0) }}</td>
-                            <td style="text-align: right">{{ $money($product->total_cost ?? 0) }}</td>
-                            <td style="text-align: right">{{ $money($product->sale_price ?? 0) }}</td>
-                            <td style="text-align: right">{{ $money($product->total_sale ?? 0) }}</td>
-                            <td style="text-align: right" class="{{ $profitClass($profit) }}">
-                                {{ $money($profit) }}
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="7" class="no-data">কোনো ডাটা নেই</td>
-                        </tr>
-                    @endforelse
+        <tr>
+            <td style="text-align: center">
+                {{ $bn($loop->iteration, 0) }}
+            </td>
+            <td style="text-align: left">{{ $product->product_name ?? '-' }}</td>
+            <td style="text-align: right">{{ $money($product->total_qty ?? 0) }}</td>
+            <td style="text-align: right">{{ $money($product->purchase_price ?? 0) }}</td>
+            <td style="text-align: right">{{ $money($product->total_cost ?? 0) }}</td>
+            <td style="text-align: right">{{ $money($product->sale_price ?? 0) }}</td>
+            <td style="text-align: right">{{ $money($product->total_sale ?? 0) }}</td>
+            <td style="text-align: right" class="{{ $profitClass($profit) }}">
+                {{ $money($profit) }}
+            </td>
+        </tr>
+    @empty
+        <tr>
+            <td colspan="8" class="no-data">কোনো ডাটা নেই</td>
+        </tr>
+    @endforelse
 
-                        <tr class="total-row">
-                            <td>মোট</td>
-                            <td style="text-align: right">{{ $money($newTotalQty) }}</td>
-                            <td>-</td>
-                            <td style="text-align: right">{{ $money($newTotalCost) }}</td>
-                            <td>-</td>
-                            <td style="text-align: right">{{ $money($newTotalSale) }}</td>
-                            <td style="text-align: right" class="{{ $profitClass($newProductProfitLoss) }}">
-                                {{ $money($newProductProfitLoss) }}
-                            </td>
-                        </tr>
-                    </tbody>
+    <tr class="total-row">
+        <td></td>
+        <td>মোট</td>
+        <td style="text-align: right">{{ $money($newTotalQty) }}</td>
+        <td>-</td>
+        <td style="text-align: right">{{ $money($newTotalCost) }}</td>
+        <td>-</td>
+        <td style="text-align: right">{{ $money($newTotalSale) }}</td>
+        <td style="text-align: right" class="{{ $profitClass($newProductProfitLoss) }}">
+            {{ $money($newProductProfitLoss) }}
+        </td>
+    </tr>
+</tbody>
                 </table>
 
 
@@ -566,10 +595,25 @@
                             <th class="profit-negative">{{ $money($totalExpense) }}</th>
                         </tr>
 
+                        @php
+                            $profitColor = $netProfit < 0
+                                ? 'text-danger'
+                                : ($netProfit > 0 ? 'text-success' : 'text-warning');
+                        @endphp
+
                         <tr class="grand-total">
-                            <th class="text-left">নিট লাভ/ক্ষতি</th>
-                            <th class="{{ $profitClass($netProfit) }}">
-                                {{ $money($netProfit) }}
+                            <th class="text-left {{ $profitColor }}">
+                                @if($netProfit < 0)
+                                    নিট ক্ষতি
+                                @elseif($netProfit > 0)
+                                    নিট লাভ
+                                @else
+                                    নিট সমতা
+                                @endif
+                            </th>
+
+                            <th class="{{ $profitColor }}">
+                                {{ $money(abs($netProfit)) }}
                             </th>
                         </tr>
                     </tbody>

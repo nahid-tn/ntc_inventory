@@ -467,7 +467,7 @@ public function ledger(Request $request, $id)
         'totalPaidWithReturn',
         'balance',
         'from',
-        'to'
+        'to',
     ));
 }
 

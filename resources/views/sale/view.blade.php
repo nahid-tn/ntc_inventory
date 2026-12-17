@@ -42,7 +42,7 @@
                 $map = [
                     'pc' => 'টি', 'pcs' => 'পিস', 'set' => 'সেট', 'kg' => 'কেজি', 'kgs' => 'কেজি',
                     'box' => 'বক্স', 'dgn' => 'ডজন', 'jor' => 'জোড়া', 'gur' => 'গুরুস',
-                    'drm' => 'ড্রাম', 'dram' => 'ড্রাম', 'pac' => 'প্যাকেট',
+                    'drm' => 'ড্রাম', 'dram' => 'ড্রাম', 'pac' => 'প্যাকেট', 'goj'=> 'গজ',
                 ];
                 $key = strtolower(trim((string) $unit));
                 return $map[$key] ?? $unit;
@@ -94,8 +94,11 @@
         .sale-detail-page .btn-primary { color: #fff; background: #0d6efd; }
         .sale-detail-page .btn-secondary { color: #fff; background: #6c757d; }
         .sale-detail-page .btn-outline { color: #374151; background: #f3f4f6; }
-        .sale-detail-page .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px; margin: 12px 0; }
-        .sale-detail-page .detail-item { overflow-wrap: anywhere; }
+        .sale-detail-page .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; row-gap: 2px; margin: 5px 0; } 
+        .sale-detail-page .detail-item { overflow-wrap: anywhere; margin: 0; padding: 1px 0; line-height: 1.3; }
+        .sale-detail-page .detail-grid {display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px;}
+        .sale-detail-page .right-align {text-align: right;}
+        .sale-detail-page .detail-item.right-align { text-align: right; }
         .sale-detail-page .table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 14px; }
         .sale-detail-page table { width: 100%; border-collapse: collapse; margin: 0; }
         .sale-detail-page th, .sale-detail-page td { border: 1px solid #d1d5db; padding: 6px 7px; text-align: center; vertical-align: middle; }
@@ -110,6 +113,7 @@
         .sale-detail-page .alert { padding: 9px 12px; border-radius: 6px; margin-bottom: 12px; }
         .sale-detail-page .alert-success { background: #d1e7dd; color: #0f5132; }
         .sale-detail-page .alert-danger { background: #f8d7da; color: #842029; }
+        
         
 /* ===== বিক্রয় বিবরণ: লেখা বড় ও স্পষ্ট করার CSS ===== */
 
@@ -277,77 +281,68 @@
                     <h3 style="font-size:17px; font-weight:700; margin-top:7px;"><u>বিল / চালান</u></h3>
                 </div>
 
-                {{-- আংশিক পেমেন্ট ফর্ম --}}
-                {{-- <div class="no-print">
-                    <h3 class="section-title">আংশিক পেমেন্ট যোগ করুন</h3>
-                    <form action="{{ route('sales.receivePayment', $sale->id) }}" method="POST" class="compact-form" id="receivePaymentForm">
-                        @csrf
-                        <div class="field">
-                            <label for="payment_amount">পেমেন্টের পরিমাণ</label>
-                            <input type="number" id="payment_amount" name="amount" min="0.01" step="0.01" placeholder="পরিমাণ লিখুন" required>
-                        </div>
-                        <div class="field">
-                            <label for="received_date_bn">পেমেন্টের তারিখ</label>
-                            <input type="text" id="received_date_bn" class="form-control" placeholder="তারিখ নির্বাচন করুন" value="{{ toBnDate(now()->format('Y-m-d')) }}" readonly required>
-                            <input type="hidden" name="received_date" id="received_date" value="{{ now()->format('Y-m-d') }}">
-                        </div>
-                        <div class="field">
-                            <label for="received_method">পেমেন্ট পদ্ধতি</label>
-                            <select name="received_method" id="received_method" onchange="toggleOtherField()" required>
-                                <option value="">-- নির্বাচন করুন --</option>
-                                <option value="cash">নগদ</option>
-                                <option value="bank">ব্যাংক</option>
-                                <option value="mobile">মোবাইল ব্যাংকিং</option>
-                                <option value="cheque">চেক</option>
-                                <option value="other">অন্যান্য</option>
-                            </select>
-                        </div>
-                        <div class="field" id="other_method_wrap" style="display:none;">
-                            <label for="received_method_other">অন্যান্য পদ্ধতি</label>
-                            <input type="text" name="received_method_other" id="received_method_other" placeholder="পদ্ধতি লিখুন">
-                        </div>
-                        <div class="field">
-                            <label for="tracking_no">ট্র্যাকিং নম্বর</label>
-                            <input type="text" name="tracking_no" id="tracking_no" placeholder="ঐচ্ছিক">
-                        </div>
-                        <div><button type="submit" class="btn btn-success"><i class="fa fa-plus"></i> পেমেন্ট যোগ করুন</button></div>
-                    </form>
-                </div>
-
-                <hr class="divider"> --}}
+                <hr class="divider">
 
                 {{-- বিক্রয় ও ক্রেতার তথ্য --}}
                 {{-- <h3 class="section-title">বিক্রয়ের তথ্য</h3> --}}
                 <div class="detail-grid">
-                    <div class="detail-item"><strong>ইনভয়েস নং:</strong> {{ toBnTextDigits($sale->invoice_no) }}</div>
-                    <div class="detail-item"><strong>বিক্রয়ের তারিখ:</strong> {{ toBnDate($sale->sale_date) }}</div>
-                    <div class="detail-item"><strong>ক্রেতা:</strong> {{ $sale->customer->customer_name ?? '' }}</div>
-                    <div class="detail-item"><strong>মোবাইল:</strong> {{ toBnMobile($sale->customer->mobile ?? '') }}</div>
-                    <div class="detail-item" style="grid-column:1/-1;"><strong>ঠিকানা:</strong> {{ $sale->customer->address ?? '' }}</div>
+                    <div class="detail-item">
+                        <strong>ইনভয়েস নং:</strong>
+                        {{ toBnTextDigits($sale->invoice_no) }}
+                    </div>
+
+                    <div class="detail-item right-align">
+                        <strong>বিক্রয়ের তারিখ:</strong>
+                        {{ toBnDate($sale->sale_date) }}
+                    </div>
+
+                    <div class="detail-item">
+                        <strong>ক্রেতা:</strong>
+                        {{ $sale->customer->customer_name ?? '' }}
+                    </div>
+
+                    <div class="detail-item right-align">
+                        <strong>মোবাইল:</strong>
+                        {{ toBnMobile($sale->customer->mobile ?? '') }}
+                    </div>
+
+                    <div class="detail-item" style="grid-column:1/-1;">
+                        <strong>ঠিকানা:</strong>
+                        {{ $sale->customer->address ?? '' }}
+                    </div>
                 </div>
 
-                {{-- পেমেন্ট ইতিহাস --}}
-                @if($payments->count())
-                    <h3 class="section-title">পেমেন্ট ইতিহাস</h3>
-                    <div class="table-wrap">
-                        <table>
-                            <thead><tr><th>ক্রমিক</th><th>পেমেন্টের তারিখ</th><th>পরিমাণ</th><th>পদ্ধতি</th><th>ট্র্যাকিং নং</th></tr></thead>
-                            <tbody>
-                                @foreach($payments as $index => $payment)
+                @php
+                    $payments = $payments->sortByDesc('received_date')->values();
+                @endphp
+                    @if($payments->count())
+                        <h3 class="section-title">পেমেন্ট ইতিহাস</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
                                     <tr>
-                                        <td>{{ toBnNumber($index + 1, 0) }}</td>
-                                        <td>{{ toBnDate($payment->received_date) }}</td>
-                                        <td class="text-right">{{ toBnNumber($payment->amount, 2) }}</td>
-                                        <td>{{ toBnMethod($payment->received_method) }}</td>
-                                        <td>{{ $payment->tracking_no ? toBnTextDigits($payment->tracking_no) : '—' }}</td>
+                                        <th>ক্রমিক</th>
+                                        <th>পেমেন্টের তারিখ</th>
+                                        <th>পরিমাণ</th>
+                                        <th>পদ্ধতি</th>
+                                        <th>ট্র্যাকিং নং</th>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
+                                </thead>
 
-                {{-- পণ্য ও হিসাব --}}
+                                <tbody>
+                                    @foreach($payments as $index => $payment)
+                                        <tr>
+                                            <td>{{ toBnNumber($index + 1, 0) }}</td>
+                                            <td>{{ toBnDate($payment->received_date) }}</td>
+                                            <td class="text-right"> {{ toBnNumber($payment->amount, 2) }} </td>
+                                            <td>{{ toBnMethod($payment->received_method) }}</td>
+                                            <td> {{ $payment->tracking_no ? toBnTextDigits($payment->tracking_no) : '—' }} </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
                 <h3 class="section-title">পণ্যসমূহ</h3>
                 <div class="table-wrap">
                     <table>

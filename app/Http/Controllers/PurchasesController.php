@@ -83,13 +83,9 @@ class PurchasesController extends Controller
         )->sum('total');
 
         $totalSupplierPayment = SupplierPayment::whereIn(
-            'purchase_id',
-            $purchaseIds
-        )->sum('amount');
-
+            'purchase_id', $purchaseIds )->sum('amount');
         $totalSupplierPaymentTSP = DB::table(
-            'supplier_payments'
-        )->sum('amount');
+            'supplier_payments' )->sum('amount');
 
         $totalReturnAmount = PurchaseReturn::whereIn(
             'invoice_no',
@@ -550,486 +546,269 @@ class PurchasesController extends Controller
         ));
     }
 
-    // public function update(Request $request, $id)
-    // {
-    //     $validated = $request->validate([
-    //         'supplier_id' => 'required|exists:suppliers,id',
-    //         'date' => 'required|date',
-    //         'payment_method' => 'required|string',
-    //         'challan_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
-    //         'Invoice_no' => 'nullable|string|max:255',
-    //         'purchase_order_no' => 'nullable|string|max:255',
-    //         'tax_percentage' => 'nullable|numeric|min:0',
-    //         'shipping_amount' => 'nullable|numeric|min:0',
-    //         'paid_amount' => 'nullable|numeric|min:0',
-    //         'BankName' => 'nullable|string|max:255',
-    //         'account_number' => 'nullable|string|max:255',
-    //         'cheque_number' => 'nullable|string|max:255',
-    //         'transaction_number' => 'nullable|string|max:255',
-    //         'products' => 'required|array|min:1',
-    //         'products.*.product_id' => 'required|exists:products,id',
-    //         'products.*.qty' => 'required|numeric|min:1',
-    //         'products.*.unit' => 'required|string',
-    //         'products.*.price' => 'required|numeric|min:0',
-    //     ]);
-
-    //     DB::transaction(function () use ($request, $id) {
-
-    //         // FIND AND LOCK PURCHASE
-    //         $purchase = Purchase::where('id', $id)
-    //             ->lockForUpdate()
-    //             ->firstOrFail();
-
-    //         // REVERSE PREVIOUS STOCK
-    //         $oldDetails = PurchaseDetail::where(
-    //             'purchase_id',
-    //             $purchase->id
-    //         )->get();
-    //         foreach ($oldDetails as $oldDetail) {
-    //             $product = Product::where(
-    //                 'id',
-    //                 $oldDetail->product_id
-    //             )->lockForUpdate()->first();
-
-    //             if ($product) {
-    //                 $product->decrement(
-    //                     'stock',
-    //                     (float) $oldDetail->qty
-    //                 );
-    //             }
-    //         }
-
-    //         // DELETE OLD PURCHASE DETAILS
-    //         PurchaseDetail::where(
-    //             'purchase_id',
-    //             $purchase->id
-    //         )->delete();
-
-    //         // RECALCULATE PURCHASE TOTAL
-    //         $subtotal = collect($request->products)->sum(
-    //             fn ($item) => (float) $item['qty']
-    //                 * (float) $item['price']
-    //         );
-
-    //         $taxPercent = (float) ($request->tax_percentage ?? 0);
-
-    //         $taxAmount = round(
-    //             ($subtotal * $taxPercent) / 100,
-    //             2
-    //         );
-
-    //         $shipping = (float) ($request->shipping_amount ?? 0);
-    //         $total = round(
-    //             $subtotal + $taxAmount,
-    //             2
-    //         );
-
-    //         // UPDATE PURCHASE
-    //         $purchase->Invoice_no = $request->Invoice_no;
-    //         $purchase->purchase_order_no = $request->purchase_order_no;
-    //         $purchase->supplier_id = $request->supplier_id;
-    //         $purchase->date = $request->date;
-    //         $purchase->subtotal = $subtotal;
-    //         $purchase->tax_percentage = $taxPercent;
-    //         $purchase->tax_amount = $taxAmount;
-    //         $purchase->shipping_amount = $shipping;
-    //         $purchase->total_amount = $total;
-    //         $purchase->payment_method = $request->payment_method;
-
-    //         // REPLACE CHALLAN ONLY WHEN A NEW FILE IS UPLOADED
-    //         if ($request->hasFile('challan_file')) {
-    //             $oldChallanPath = $purchase->challan_file;
-
-    //             $newChallanPath = $request->file('challan_file')
-    //                 ->store('purchase_challans', 'public');
-
-    //             $purchase->challan_file = $newChallanPath;
-    //         }
-
-    //         $purchase->save();
-
-    //         // Delete old challan after the new file path is saved
-    //         if (!empty($oldChallanPath) &&
-    //             $oldChallanPath !== ($purchase->challan_file ?? null) &&
-    //             Storage::disk('public')->exists($oldChallanPath)) {
-    //             Storage::disk('public')->delete($oldChallanPath);
-    //         }
-
-    //         $generator = new BarcodeGeneratorPNG();
-
-    //         // CREATE NEW DETAILS + BARCODE + STOCK
-    //         foreach ($request->products as $item) {
-
-    //             $productId = (int) $item['product_id'];
-    //             $qty = (float) $item['qty'];
-    //             $price = (float) $item['price'];
-
-    //             $product = Product::where('id', $productId)
-    //                 ->lockForUpdate()
-    //                 ->firstOrFail();
-
-    //             $detail = new PurchaseDetail();
-
-    //             $detail->purchase_id = $purchase->id;
-    //             $detail->product_id = $productId;
-    //             $detail->qty = $qty;
-    //             $detail->unit = $item['unit'];
-    //             $detail->price = $price;
-    //             $detail->total = round($qty * $price, 2);
-
-    //             // BARCODE PRICE = PURCHASE PRICE + 10%
-    //             $barcodePrice = round($price * 1.10, 2);
-
-    //             // BARCODE DATA
-    //             $barcodeData = implode('|', [
-    //                 'PURCHASE_ID:' . $purchase->id,
-    //                 'SUPPLIER_ID:' . $purchase->supplier_id,
-    //                 'PRODUCT_ID:' . $productId,
-    //                 'PURCHASE_PRICE:' . number_format(
-    //                     $barcodePrice,
-    //                     2,
-    //                     '.',
-    //                     ''
-    //                 ),
-    //             ]);
-
-    //             // GENERATE BASE64 BARCODE IMAGE
-    //             $detail->barcode = base64_encode(
-    //                 $generator->getBarcode(
-    //                     $barcodeData,
-    //                     $generator::TYPE_CODE_128
-    //                 )
-    //             );
-
-    //             $detail->save();
-
-    //             // ADD STOCK AGAIN
-    //             $product->increment('stock', $qty);
-    //         }
-
-    //         $paid = round(
-    //             (float) ($request->input('paid_amount') ?? 0),
-    //             2
-    //         );
-
-    //         // Lock existing Initial Payment record
-    //         $initialPayment = SupplierPayment::where(
-    //             'purchase_id',
-    //             $purchase->id
-    //         )
-    //             ->where('note', 'Initial Payment')
-    //             ->lockForUpdate()
-    //             ->first();
-
-    //         $paymentData = [
-    //             'supplier_id' => $purchase->supplier_id,
-    //             'purchase_id' => $purchase->id,
-    //             'payment_date' => $request->date,
-    //             'amount' => $paid,
-    //             'BankName' => $request->BankName,
-    //             'account_number' => $request->account_number,
-    //             'cheque_number' => $request->cheque_number,
-    //             'transaction_number' => $request->transaction_number,
-    //             'note' => 'Initial Payment',
-    //         ];
-
-    //         if ($initialPayment) {
-
-    //             if ($paid > 0) {
-    //                 $initialPayment->update($paymentData);
-    //             } else {
-    //                 $initialPayment->delete();
-    //             }
-
-    //         } elseif ($paid > 0) {
-    //             SupplierPayment::create($paymentData);
-    //         }
-    //         $totalPaid = round(
-    //             (float) SupplierPayment::where(
-    //                 'purchase_id',
-    //                 $purchase->id
-    //             )->sum('amount'),
-    //             2
-    //         );
-
-    //         $dueAmount = round(
-    //             (float) $purchase->total_amount - $totalPaid,
-    //             2
-    //         );
-
-    //         $purchase->update([
-    //             'paid_amount' => $totalPaid,
-    //             'due_amount' => $dueAmount,
-    //         ]);
-    //     });
-
-    //     return redirect()
-    //         ->route('purchase.index')
-    //         ->with('success', 'Purchase updated successfully.');
-    // }
     public function update(Request $request, $id)
-{
-    $request->validate([
-        'supplier_id' => 'required|exists:suppliers,id',
-        'date' => 'required|date',
-        'payment_method' => 'required|string',
+    {
+        $request->validate([
+            'supplier_id' => 'required|exists:suppliers,id',
+            'date' => 'required|date',
+            'payment_method' => 'required|string',
 
-        'challan_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'challan_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
 
-        'Invoice_no' => 'nullable|string|max:255',
-        'purchase_order_no' => 'nullable|string|max:255',
+            'Invoice_no' => 'nullable|string|max:255',
+            'purchase_order_no' => 'nullable|string|max:255',
 
-        'tax_percentage' => 'nullable|numeric|min:0',
-        'discount_amount' => 'nullable|numeric|min:0',
-        'shipping_amount' => 'nullable|numeric|min:0',
-        'paid_amount' => 'nullable|numeric|min:0',
+            'tax_percentage' => 'nullable|numeric|min:0',
+            'discount_amount' => 'nullable|numeric|min:0',
+            'shipping_amount' => 'nullable|numeric|min:0',
+            'paid_amount' => 'nullable|numeric|min:0',
 
-        'BankName' => 'nullable|string|max:255',
-        'account_number' => 'nullable|string|max:255',
-        'cheque_number' => 'nullable|string|max:255',
-        'transaction_number' => 'nullable|string|max:255',
+            'BankName' => 'nullable|string|max:255',
+            'account_number' => 'nullable|string|max:255',
+            'cheque_number' => 'nullable|string|max:255',
+            'transaction_number' => 'nullable|string|max:255',
 
-        'products' => 'required|array|min:1',
-        'products.*.name' => 'required|string|max:255',
-        'products.*.product_id' => 'nullable|exists:products,id',
-        'products.*.is_others' => 'nullable|boolean',
-        'products.*.qty' => 'required|numeric|min:0.001',
-        'products.*.unit' => 'required|string|max:50',
-        'products.*.price' => 'required|numeric|min:0',
-    ]);
+            'products' => 'required|array|min:1',
+            'products.*.name' => 'required|string|max:255',
+            'products.*.product_id' => 'nullable|exists:products,id',
+            'products.*.is_others' => 'nullable|boolean',
+            'products.*.qty' => 'required|numeric|min:0.001',
+            'products.*.unit' => 'required|string|max:50',
+            'products.*.price' => 'required|numeric|min:0',
+        ]);
 
-    DB::transaction(function () use ($request, $id) {
+        DB::transaction(function () use ($request, $id) {
 
-        // Lock Purchase
-        $purchase = Purchase::where('id', $id)
-            ->lockForUpdate()
-            ->firstOrFail();
+            // Lock Purchase
+            $purchase = Purchase::where('id', $id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        // Reverse Old Stock
-        $oldDetails = PurchaseDetail::where(
-            'purchase_id',
-            $purchase->id
-        )->get();
-
-        foreach ($oldDetails as $oldDetail) {
-
-            $product = Product::where(
-                'id',
-                $oldDetail->product_id
-            )->lockForUpdate()->first();
-
-            if ($product) {
-                $product->decrement(
-                    'stock',
-                    (float) $oldDetail->qty
-                );
-            }
-        }
-
-        // Delete Old Purchase Details
-        PurchaseDetail::where(
-            'purchase_id',
-            $purchase->id
-        )->delete();
-
-        // Calculate Subtotal
-        $subtotal = collect($request->products)->sum(function ($item) {
-            return (float) $item['qty'] * (float) $item['price'];
-        });
-
-        $subtotal = round($subtotal, 2);
-
-        // Calculate Tax
-        $taxPercent = (float) ($request->tax_percentage ?? 0);
-
-        $taxAmount = round(
-            $subtotal * $taxPercent / 100,
-            2
-        );
-
-        // Calculate Discount
-        $discountAmount = round(
-            (float) ($request->discount_amount ?? 0),
-            2
-        );
-
-        $maximumDiscount = round($subtotal + $taxAmount, 2);
-
-        if ($discountAmount > $maximumDiscount) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'discount_amount' => 'Discount Subtotal এবং Tax-এর মোট পরিমাণের বেশি হতে পারবে না।',
-            ]);
-        }
-
-        // Shipping remains separate
-        $shipping = round(
-            (float) ($request->shipping_amount ?? 0),
-            2
-        );
-
-        // Final Total
-        $total = round(
-            $subtotal + $taxAmount - $discountAmount,
-            2
-        );
-
-        // Update Purchase
-        $purchase->Invoice_no = $request->Invoice_no;
-        $purchase->purchase_order_no = $request->purchase_order_no;
-        $purchase->supplier_id = $request->supplier_id;
-        $purchase->date = $request->date;
-
-        $purchase->subtotal = $subtotal;
-        $purchase->tax_percentage = $taxPercent;
-        $purchase->tax_amount = $taxAmount;
-        $purchase->discount_amount = $discountAmount;
-
-        $purchase->shipping_amount = $shipping;
-        $purchase->total_amount = $total;
-
-        $purchase->payment_method = $request->payment_method;
-
-        // Replace Challan if a new file is uploaded
-        $oldChallanPath = null;
-
-        if ($request->hasFile('challan_file')) {
-
-            $oldChallanPath = $purchase->challan_file;
-
-            $newChallanPath = $request->file('challan_file')
-                ->store('purchase_challans', 'public');
-
-            $purchase->challan_file = $newChallanPath;
-        }
-
-        $purchase->save();
-
-        // Delete Old Challan
-        if (
-            $oldChallanPath &&
-            $oldChallanPath !== $purchase->challan_file &&
-            Storage::disk('public')->exists($oldChallanPath)
-        ) {
-            Storage::disk('public')->delete($oldChallanPath);
-        }
-
-        $generator = new BarcodeGeneratorPNG();
-
-        // Create New Details + Barcode + Stock
-        foreach ($request->products as $item) {
-
-            $productName = trim($item['name']);
-
-            if (
-                !empty($item['is_others']) ||
-                empty($item['product_id'])
-            ) {
-                $product = $this->findOrCreatePurchaseProduct($productName);
-            } else {
-                $product = Product::where('id', $item['product_id'])
-                    ->lockForUpdate()
-                    ->firstOrFail();
-            }
-
-            $qty = (float) $item['qty'];
-            $price = (float) $item['price'];
-
-            $detail = new PurchaseDetail();
-
-            $detail->purchase_id = $purchase->id;
-            $detail->product_id = $product->id;
-            $detail->qty = $qty;
-            $detail->unit = $item['unit'];
-            $detail->price = $price;
-            $detail->total = round($qty * $price, 2);
-
-            $barcodePrice = round($price * 1.10, 2);
-
-            $barcodeData = implode('|', [
-                'PURCHASE_ID:' . $purchase->id,
-                'SUPPLIER_ID:' . $purchase->supplier_id,
-                'PRODUCT_ID:' . $product->id,
-                'PURCHASE_PRICE:' . number_format(
-                    $barcodePrice,
-                    2,
-                    '.',
-                    ''
-                ),
-            ]);
-
-            $detail->barcode = base64_encode(
-                $generator->getBarcode(
-                    $barcodeData,
-                    $generator::TYPE_CODE_128
-                )
-            );
-
-            $detail->save();
-
-            // Increase Stock
-            $product->increment('stock', $qty);
-        }
-
-        // Update Initial Payment only
-        $paid = round(
-            (float) ($request->input('paid_amount') ?? 0),
-            2
-        );
-
-        $initialPayment = SupplierPayment::where(
-            'purchase_id',
-            $purchase->id
-        )
-            ->where('note', 'Initial Payment')
-            ->lockForUpdate()
-            ->first();
-
-        $paymentData = [
-            'supplier_id' => $purchase->supplier_id,
-            'purchase_id' => $purchase->id,
-            'payment_date' => $request->date,
-            'amount' => $paid,
-            'BankName' => $request->BankName,
-            'account_number' => $request->account_number,
-            'cheque_number' => $request->cheque_number,
-            'transaction_number' => $request->transaction_number,
-            'note' => 'Initial Payment',
-        ];
-
-        if ($initialPayment) {
-
-            if ($paid > 0) {
-                $initialPayment->update($paymentData);
-            } else {
-                $initialPayment->delete();
-            }
-
-        } elseif ($paid > 0) {
-
-            SupplierPayment::create($paymentData);
-        }
-
-        // Calculate All Payments
-        // Additional Payment records remain unchanged
-        $totalPaid = round(
-            (float) SupplierPayment::where(
+            // Reverse Old Stock
+            $oldDetails = PurchaseDetail::where(
                 'purchase_id',
                 $purchase->id
-            )->sum('amount'),
-            2
-        );
+            )->get();
 
-        // Update Paid and Due
-        $purchase->update([
-            'paid_amount' => $totalPaid,
-            'due_amount' => round($total - $totalPaid, 2),
-        ]);
-    });
+            foreach ($oldDetails as $oldDetail) {
 
-    return redirect()
-        ->route('purchase.index')
-        ->with('success', 'Purchase updated successfully.');
-}
+                $product = Product::where(
+                    'id',
+                    $oldDetail->product_id
+                )->lockForUpdate()->first();
+
+                if ($product) {
+                    $product->decrement(
+                        'stock',
+                        (float) $oldDetail->qty
+                    );
+                }
+            }
+
+            // Delete Old Purchase Details
+            PurchaseDetail::where(
+                'purchase_id',
+                $purchase->id
+            )->delete();
+
+            // Calculate Subtotal
+            $subtotal = collect($request->products)->sum(function ($item) {
+                return (float) $item['qty'] * (float) $item['price'];
+            });
+
+            $subtotal = round($subtotal, 2);
+
+            // Calculate Tax
+            $taxPercent = (float) ($request->tax_percentage ?? 0);
+
+            $taxAmount = round(
+                $subtotal * $taxPercent / 100,
+                2
+            );
+
+            // Calculate Discount
+            $discountAmount = round(
+                (float) ($request->discount_amount ?? 0),
+                2
+            );
+
+            $maximumDiscount = round($subtotal + $taxAmount, 2);
+
+            if ($discountAmount > $maximumDiscount) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'discount_amount' => 'Discount Subtotal এবং Tax-এর মোট পরিমাণের বেশি হতে পারবে না।',
+                ]);
+            }
+
+            // Shipping remains separate
+            $shipping = round(
+                (float) ($request->shipping_amount ?? 0),
+                2
+            );
+
+            // Final Total
+            $total = round(
+                $subtotal + $taxAmount - $discountAmount,
+                2
+            );
+
+            // Update Purchase
+            $purchase->Invoice_no = $request->Invoice_no;
+            $purchase->purchase_order_no = $request->purchase_order_no;
+            $purchase->supplier_id = $request->supplier_id;
+            $purchase->date = $request->date;
+
+            $purchase->subtotal = $subtotal;
+            $purchase->tax_percentage = $taxPercent;
+            $purchase->tax_amount = $taxAmount;
+            $purchase->discount_amount = $discountAmount;
+
+            $purchase->shipping_amount = $shipping;
+            $purchase->total_amount = $total;
+
+            $purchase->payment_method = $request->payment_method;
+
+            // Replace Challan if a new file is uploaded
+            $oldChallanPath = null;
+
+            if ($request->hasFile('challan_file')) {
+
+                $oldChallanPath = $purchase->challan_file;
+
+                $newChallanPath = $request->file('challan_file')
+                    ->store('purchase_challans', 'public');
+
+                $purchase->challan_file = $newChallanPath;
+            }
+
+            $purchase->save();
+
+            // Delete Old Challan
+            if (
+                $oldChallanPath &&
+                $oldChallanPath !== $purchase->challan_file &&
+                Storage::disk('public')->exists($oldChallanPath)
+            ) {
+                Storage::disk('public')->delete($oldChallanPath);
+            }
+
+            $generator = new BarcodeGeneratorPNG();
+
+            // Create New Details + Barcode + Stock
+            foreach ($request->products as $item) {
+
+                $productName = trim($item['name']);
+
+                if (
+                    !empty($item['is_others']) ||
+                    empty($item['product_id'])
+                ) {
+                    $product = $this->findOrCreatePurchaseProduct($productName);
+                } else {
+                    $product = Product::where('id', $item['product_id'])
+                        ->lockForUpdate()
+                        ->firstOrFail();
+                }
+
+                $qty = (float) $item['qty'];
+                $price = (float) $item['price'];
+
+                $detail = new PurchaseDetail();
+
+                $detail->purchase_id = $purchase->id;
+                $detail->product_id = $product->id;
+                $detail->qty = $qty;
+                $detail->unit = $item['unit'];
+                $detail->price = $price;
+                $detail->total = round($qty * $price, 2);
+
+                $barcodePrice = round($price * 1.10, 2);
+
+                $barcodeData = implode('|', [
+                    'PURCHASE_ID:' . $purchase->id,
+                    'SUPPLIER_ID:' . $purchase->supplier_id,
+                    'PRODUCT_ID:' . $product->id,
+                    'PURCHASE_PRICE:' . number_format(
+                        $barcodePrice,
+                        2,
+                        '.',
+                        ''
+                    ),
+                ]);
+
+                $detail->barcode = base64_encode(
+                    $generator->getBarcode(
+                        $barcodeData,
+                        $generator::TYPE_CODE_128
+                    )
+                );
+
+                $detail->save();
+
+                // Increase Stock
+                $product->increment('stock', $qty);
+            }
+
+            // Update Initial Payment only
+            $paid = round(
+                (float) ($request->input('paid_amount') ?? 0),
+                2
+            );
+
+            $initialPayment = SupplierPayment::where(
+                'purchase_id',
+                $purchase->id
+            )
+                ->where('note', 'Initial Payment')
+                ->lockForUpdate()
+                ->first();
+
+            $paymentData = [
+                'supplier_id' => $purchase->supplier_id,
+                'purchase_id' => $purchase->id,
+                'payment_date' => $request->date,
+                'amount' => $paid,
+                'BankName' => $request->BankName,
+                'account_number' => $request->account_number,
+                'cheque_number' => $request->cheque_number,
+                'transaction_number' => $request->transaction_number,
+                'note' => 'Initial Payment',
+            ];
+
+            if ($initialPayment) {
+
+                if ($paid > 0) {
+                    $initialPayment->update($paymentData);
+                } else {
+                    $initialPayment->delete();
+                }
+
+            } elseif ($paid > 0) {
+
+                SupplierPayment::create($paymentData);
+            }
+
+            // Calculate All Payments
+            // Additional Payment records remain unchanged
+            $totalPaid = round(
+                (float) SupplierPayment::where(
+                    'purchase_id',
+                    $purchase->id
+                )->sum('amount'),
+                2
+            );
+
+            // Update Paid and Due
+            $purchase->update([
+                'paid_amount' => $totalPaid,
+                'due_amount' => round($total - $totalPaid, 2),
+            ]);
+        });
+
+        return redirect()
+            ->route('purchase.index')
+            ->with('success', 'Purchase updated successfully.');
+    }
 
 
 

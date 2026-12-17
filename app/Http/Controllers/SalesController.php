@@ -509,155 +509,103 @@ public function index(Request $request)
 //     }
 
     public function view($id)
-{
-    // ==========================================
-    // CURRENT SALE
-    // ==========================================
-    $sale = Sales::with([
-        'customer',
-        'details.product',
-        'oldProductPurchases.details.oldProduct',
-        'receivedPayments',
-    ])->findOrFail($id);
+    {
+        // ==========================================
+        // CURRENT SALE
+        // ==========================================
+        $sale = Sales::with([
+            'customer',
+            'details.product',
+            'oldProductPurchases.details.oldProduct',
+            'receivedPayments',
+        ])->findOrFail($id);
 
-    $company = CompanyInfo::getInfo();
-
-    $customerId = $sale->customer_id;
-
-    // ==========================================
-    // CURRENT INVOICE PAYMENT
-    // Direct Payment + Advance Allocation
-    // ==========================================
-
-    // Direct Invoice Payment
-    // যে Payment-এর কোনো Allocation নেই
-    $directPaid = (float) SalesReceived::where(
-        'sale_id',
-        $sale->id
-    )
-        ->whereDoesntHave('allocations')
-        ->sum('amount');
-
-    // Advance Payment Allocation
-    $allocatedPaid = (float) PaymentAllocation::where(
-        'sale_id',
-        $sale->id
-    )->sum('amount');
-
-    // Total Current Invoice Paid
-    $totalPaid = round(
-        $directPaid + $allocatedPaid,
-        2
-    );
-
-    // Current Invoice Due
-    $dueAmount = round(
-        (float) $sale->total_amount - $totalPaid,
-        2
-    );
-
-
-    // ==========================================
-    // PREVIOUS INVOICE DUE
-    // ==========================================
-
-    $previousSales = Sales::where('customer_id', $customerId)
-        ->where('id', '!=', $sale->id)
-        ->get();
-
-    $previousDue = 0;
-
-    foreach ($previousSales as $previousSale) {
-
-        // Previous Direct Payment
-        $previousDirectPaid = (float) SalesReceived::where(
+        $company = CompanyInfo::getInfo();
+        $customerId = $sale->customer_id;
+        $directPaid = (float) SalesReceived::where(
             'sale_id',
-            $previousSale->id
+            $sale->id
         )
             ->whereDoesntHave('allocations')
             ->sum('amount');
-
-        // Previous Advance Allocation
-        $previousAllocatedPaid = (float) PaymentAllocation::where(
+        $allocatedPaid = (float) PaymentAllocation::where(
             'sale_id',
-            $previousSale->id
+            $sale->id
         )->sum('amount');
 
-        // Previous Total Paid
-        $previousTotalPaid = round(
-            $previousDirectPaid + $previousAllocatedPaid,
+        $totalPaid = round(
+            $directPaid + $allocatedPaid,
             2
         );
 
-        // Previous Invoice Due
-        $previousSaleDue = round(
-            (float) $previousSale->total_amount - $previousTotalPaid,
+        $dueAmount = round(
+            (float) $sale->total_amount - $totalPaid,
             2
         );
 
-        $previousDue += $previousSaleDue;
-    }
+        $previousSales = Sales::where('customer_id', $customerId)
+            ->where('id', '!=', $sale->id)
+            ->get();
 
-    $previousDue = round($previousDue, 2);
-
-
-    // ==========================================
-    // CUSTOMER UNALLOCATED ADVANCE
-    // ==========================================
-
-    // Customer-এর Invoice ছাড়া জমা দেওয়া Advance
-    $advanceReceived = (float) SalesReceived::where(
-        'customer_id',
-        $customerId
-    )
-        ->whereNull('sale_id')
-        ->sum('amount');
-
-    // Advance থেকে ইতোমধ্যে বরাদ্দ করা টাকা
-    $advanceAllocated = (float) PaymentAllocation::whereHas(
-        'payment',
-        function ($query) use ($customerId) {
-            $query->where('customer_id', $customerId)
-                ->whereNull('sale_id');
+        $previousDue = 0;
+        foreach ($previousSales as $previousSale) {
+            $previousDirectPaid = (float) SalesReceived::where(
+                'sale_id',
+                $previousSale->id
+            )
+                ->whereDoesntHave('allocations')
+                ->sum('amount');
+            $previousAllocatedPaid = (float) PaymentAllocation::where(
+                'sale_id',
+                $previousSale->id
+            )->sum('amount');
+            $previousTotalPaid = round(
+                $previousDirectPaid + $previousAllocatedPaid,
+                2
+            );
+            $previousSaleDue = round(
+                (float) $previousSale->total_amount - $previousTotalPaid,
+                2
+            );
+            $previousDue += $previousSaleDue;
         }
-    )->sum('amount');
 
-    // Remaining Unallocated Advance
-    $unallocatedAdvance = round(
-        $advanceReceived - $advanceAllocated,
-        2
-    );
+        $previousDue = round($previousDue, 2);
+        $advanceReceived = (float) SalesReceived::where(
+            'customer_id',
+            $customerId
+        )
+            ->whereNull('sale_id')
+            ->sum('amount');
+        $advanceAllocated = (float) PaymentAllocation::whereHas(
+            'payment',
+            function ($query) use ($customerId) {
+                $query->where('customer_id', $customerId)
+                    ->whereNull('sale_id');
+            }
+        )->sum('amount');
+        $unallocatedAdvance = round(
+            $advanceReceived - $advanceAllocated,
+            2
+        );
 
-    // Negative advance should not occur
-    $unallocatedAdvance = max(0, $unallocatedAdvance);
-
-
-    // ==========================================
-    // CUSTOMER GRAND DUE
-    // ==========================================
-
-    $grandDue = round(
-        $previousDue
-        + $dueAmount
-        - $unallocatedAdvance,
-        2
-    );
-
-
-    // ==========================================
-    // RETURN VIEW
-    // ==========================================
-
-    return view('sale.view', compact(
-        'sale',
-        'company',
-        'totalPaid',
-        'dueAmount',
-        'previousDue',
-        'unallocatedAdvance',
-        'grandDue'
-    ));
-}
+        $unallocatedAdvance = max(0, $unallocatedAdvance);
+        $grandDue = round(
+            $previousDue
+            + $dueAmount
+            - $unallocatedAdvance,
+            2
+        );
+        return view('sale.view', compact(
+            'sale',
+            'company',
+            'totalPaid',
+            'dueAmount',
+            'previousDue',
+            'unallocatedAdvance',
+            'grandDue'
+        ));
+    }
     
     public function edit($id)
     {
@@ -749,25 +697,15 @@ public function update(Request $request, $id)
             ? $request->input('products', [])
             : $existingProducts;
 
-        /*
-        |--------------------------------------------------------------------------
-        | Filter Products
-        |--------------------------------------------------------------------------
-        | Existing product: product_id required.
-        | New product: is_others = 1 and product_name required.
-        */
-
         $products = array_values(array_filter(
             $products,
             function ($p) {
                 $qty = (float) ($p['qty'] ?? 0);
-
                 if ($qty <= 0) {
                     return false;
                 }
 
                 $isOthers = (int) ($p['is_others'] ?? 0) === 1;
-
                 if ($isOthers) {
                     return trim(
                         (string) ($p['product_name'] ?? '')
@@ -786,39 +724,14 @@ public function update(Request $request, $id)
 
         $normalizeProducts = function ($items) {
             $normalized = [];
-
             foreach ($items as $item) {
-                $normalized[] = [
-                    'product_id' => (int) (
-                        $item['product_id'] ?? 0
-                    ),
-
-                    'product_name' => trim(
-                        (string) ($item['product_name'] ?? '')
-                    ),
-
-                    'is_others' => (int) (
-                        $item['is_others'] ?? 0
-                    ),
-
-                    'qty' => round(
-                        (float) ($item['qty'] ?? 0),
-                        4
-                    ),
-
-                    'unit' => (string) (
-                        $item['unit'] ?? 'pcs'
-                    ),
-
-                    'price' => round(
-                        (float) ($item['price'] ?? 0),
-                        2
-                    ),
-
-                    'narration' => trim(
-                        (string) ($item['narration'] ?? '')
-                    ),
-                ];
+                $normalized[] = [ 'product_id' => (int) ( $item['product_id'] ?? 0 ), 
+                'product_name' => trim( (string) ($item['product_name'] ?? '') ), 
+                'is_others' => (int) ( $item['is_others'] ?? 0 ), 
+                'qty' => round( (float) ($item['qty'] ?? 0), 4 ), 
+                'unit' => (string) ( $item['unit'] ?? 'pcs' ), 
+                'price' => round( (float) ($item['price'] ?? 0), 2 ), 
+                'narration' => trim( (string) ($item['narration'] ?? '') ), ];
             }
 
             usort($normalized, function ($a, $b) {
@@ -834,30 +747,17 @@ public function update(Request $request, $id)
         $productsChanged = $productsSubmitted
             && $normalizeProducts($existingProducts)
                 !== $normalizeProducts($products);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Existing Old Products
-        |--------------------------------------------------------------------------
-        */
-
         $existingOldProducts = [];
-
         foreach ($sale->oldProductPurchases as $purchase) {
             foreach ($purchase->details as $detail) {
                 $existingOldProducts[] = [
                     'product_name' => (string) (
-                        $detail->oldProduct->product_name ?? ''
-                    ),
-
+                        $detail->oldProduct->product_name ?? ''),
                     'qty' => (float) $detail->qty,
-
                     'unit' => (string) (
                         $detail->unit ?? 'pcs'
                     ),
-
                     'price' => (float) $detail->price,
-
                     'narration' => (string) (
                         $detail->narration ?? ''
                     ),
@@ -933,17 +833,13 @@ public function update(Request $request, $id)
         */
 
         if ($productsChanged) {
-
             foreach ($sale->details as $detail) {
-
                 if ($detail->product) {
-
                     $product = Product::whereKey(
                         $detail->product_id
                     )
                         ->lockForUpdate()
                         ->first();
-
                     if ($product) {
                         $product->increment(
                             'stock',
@@ -955,13 +851,6 @@ public function update(Request $request, $id)
 
             $sale->details()->delete();
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Restore Existing Old Product Stock
-        |--------------------------------------------------------------------------
-        */
-
         if ($oldProductsChanged) {
             foreach ($sale->oldProductPurchases as $purchase) {
                 foreach ($purchase->details as $detail) {
@@ -971,7 +860,6 @@ public function update(Request $request, $id)
                         )
                             ->lockForUpdate()
                             ->first();
-
                         if ($oldProduct) {
                             $oldProduct->qty = max( 0, (float) $oldProduct->qty - (float) $detail->qty );
                             $oldProduct->total = round((float) $oldProduct->qty * (float) $oldProduct->price, 2);
@@ -1574,6 +1462,7 @@ public function update(Request $request, $id)
         return $mpdf->output('Sale_' . $invoice . '.pdf', 'D');
     }
     
+
 public function partialPaymentPdf($id)
 {
     // =========================================
@@ -1587,6 +1476,7 @@ public function partialPaymentPdf($id)
     ])->findOrFail($id);
 
     $companyInfo = DB::table('company_info')->first();
+
     // =========================================
     // 2. OLD PRODUCT TOTAL HELPER
     // =========================================
@@ -1614,6 +1504,7 @@ public function partialPaymentPdf($id)
         ->get();
 
     $advanceIds = $advancePayments->pluck('id');
+
     $totalAdvance = round(
         (float) $advancePayments->sum('amount'),
         2
@@ -1621,6 +1512,7 @@ public function partialPaymentPdf($id)
 
     $allocationBySale = collect();
     $totalAllocatedAdvance = 0;
+
     if ($advanceIds->isNotEmpty()) {
         $allocationQuery = PaymentAllocation::whereIn(
             'sales_received_id',
@@ -1650,7 +1542,6 @@ public function partialPaymentPdf($id)
     $discount = (float) ($sale->discount_amount ?? 0);
     $oldTotal = $getOldProductTotal($sale);
 
-    // Customer Transaction History-এর মতো Gross Total
     $netTotal = round(
         (float) ($sale->total_amount ?? 0),
         2
@@ -1664,6 +1555,7 @@ public function partialPaymentPdf($id)
 
     // Sales table-এর Paid Amount
     $salePaidAmount = (float) ($sale->paid_amount ?? 0);
+
     // পুরাতন পণ্যের মূল্য বাদ দিয়ে প্রকৃত Paid
     $actualSalePaid = max(
         0,
@@ -1703,12 +1595,12 @@ public function partialPaymentPdf($id)
 
     foreach ($previousSales as $prev) {
         $prevOldTotal = $getOldProductTotal($prev);
+
         $prevReceived = round(
             (float) $prev->receivedPayments->sum('amount'),
             2
         );
 
-        // Discount বাদ দেওয়া হবে না
         $prevNet = round(
             (float) ($prev->total_amount ?? 0),
             2
@@ -1734,9 +1626,7 @@ public function partialPaymentPdf($id)
             2
         );
 
-        $previousDue += (
-            $prevNet - $prevPaid
-        );
+        $previousDue += ($prevNet - $prevPaid);
     }
 
     // অবণ্টিত Advance একবারই বাদ
@@ -1749,24 +1639,25 @@ public function partialPaymentPdf($id)
     // 6. CUSTOMER TOTAL DUE
     // =========================================
     $previousDue = round($previousDue, 2);
+
     $customerTotalDue = round(
         $previousDue + $currentDue,
         2
     );
 
     $totalDue = $customerTotalDue;
+
     // =========================================
     // 7. OLD PRODUCTS
     // =========================================
     $oldProducts = collect();
+
     foreach ($sale->oldProductPurchases ?? [] as $purchase) {
         foreach ($purchase->details ?? [] as $item) {
             $qty = (float) ($item->qty ?? 0);
             $price = (float) ($item->price ?? 0);
-            $line = round(
-                $qty * $price,
-                2
-            );
+
+            $line = round($qty * $price, 2);
 
             $oldProducts->push((object) [
                 'product_name' => $item->oldProduct->product_name
@@ -1779,8 +1670,11 @@ public function partialPaymentPdf($id)
     }
 
     // =========================================
-    // 8. LAST 10 CUSTOMER TRANSACTIONS
+    // 8. LOAD ALL CUSTOMER SALES
     // =========================================
+    // এই অংশটি আগে অনুপস্থিত ছিল।
+    // lastSalesData এবং lastTransactions উভয় জায়গায়
+    // এই Collection ব্যবহার করা হবে।
     $allCustomerSales = Sales::with([
         'receivedPayments',
         'oldProductPurchases.details.oldProduct',
@@ -1788,13 +1682,80 @@ public function partialPaymentPdf($id)
         ->where('customer_id', $sale->customer_id)
         ->get();
 
+    // =========================================
+    // 9. LAST 10 CUSTOMER SALES
+    // =========================================
+    $lastSalesData = $allCustomerSales
+        ->sortByDesc('sale_date')
+        ->take(10)
+        ->map(function ($s) use (
+            $getOldProductTotal,
+            $allocationBySale,
+            $sale
+        ) {
+            // পুরাতন পণ্যের মোট মূল্য
+            $oldProductTotal = $getOldProductTotal($s);
+
+            // ইনভয়েসের মোট
+            $saleNet = round(
+                (float) ($s->total_amount ?? 0),
+                2
+            );
+
+            // প্রাথমিক জমা
+            $initialPaid = max(
+                0,
+                (float) ($s->paid_amount ?? 0) - $oldProductTotal
+            );
+
+            // সরাসরি ইনভয়েসে পরবর্তী জমা
+            $received = round(
+                (float) $s->receivedPayments->sum('amount'),
+                2
+            );
+
+            // Advance Allocation
+            $allocatedAdvance = round(
+                (float) ($allocationBySale[$s->id] ?? 0),
+                2
+            );
+
+            // সর্বমোট পরিশোধিত
+            $paid = round(
+                $initialPaid
+                + $received
+                + $allocatedAdvance,
+                2
+            );
+
+            // ইনভয়েসের বাকি
+            $due = round(
+                $saleNet - $paid,
+                2
+            );
+
+            return [
+                'invoice' => $s->invoice_no ?? '',
+                'date' => $s->sale_date,
+                'total' => $saleNet,
+                'paid' => $paid,
+                'due' => $due,
+                'is_current' => ($s->id == $sale->id),
+            ];
+        })
+        ->values();
+
+    // =========================================
+    // 10. CUSTOMER TRANSACTION HISTORY
+    // =========================================
     $lastTransactions = collect();
+
     // -----------------------------------------
     // A. SALES + INITIAL PAYMENT + INVOICE PAYMENT
     // -----------------------------------------
     foreach ($allCustomerSales as $s) {
         $oldProductTotal = $getOldProductTotal($s);
-        // Discount বাদ নয়
+
         $saleNet = round(
             (float) ($s->total_amount ?? 0),
             2
@@ -1859,6 +1820,7 @@ public function partialPaymentPdf($id)
         );
 
         $description = 'অগ্রিম জমা';
+
         if ($allocatedAmount > 0) {
             $description .= ' (বরাদ্দ: '
                 . number_format($allocatedAmount, 2)
@@ -1886,22 +1848,25 @@ public function partialPaymentPdf($id)
             $dateA = $a['date']
                 ? (strtotime((string) $a['date']) ?: 0)
                 : 0;
+
             $dateB = $b['date']
                 ? (strtotime((string) $b['date']) ?: 0)
                 : 0;
+
             if ($dateA !== $dateB) {
                 return $dateB <=> $dateA;
             }
+
             if ($a['sort_order'] !== $b['sort_order']) {
                 return $b['sort_order'] <=> $a['sort_order'];
             }
+
             return $b['sort_id'] <=> $a['sort_id'];
         })
-        // ->take(10)
         ->values();
 
     // -----------------------------------------
-    // D. LAST 10 TRANSACTIONS TOTAL
+    // D. TRANSACTION TOTAL
     // -----------------------------------------
     $lastTransactionDebit = round(
         (float) $lastTransactions->sum('debit'),
@@ -1913,27 +1878,13 @@ public function partialPaymentPdf($id)
         2
     );
 
-    // =========================================
-    // LAST TRANSACTIONS TOTAL
-    // =========================================
-    // $lastTransactionDebit = round(
-    //     (float) $lastTransactions->sum('debit'),
-    //     2
-    // );
-
-    // $lastTransactionCredit = round(
-    //     (float) $lastTransactions->sum('credit'),
-    //     2
-    // );
-
-    // মোট বাকি = মোট ডেবিট - মোট ক্রেডিট
     $lastTransactionDue = round(
         $lastTransactionDebit - $lastTransactionCredit,
         2
     );
 
     // =========================================
-    // 9. BLADE VIEW
+    // 11. BLADE VIEW
     // =========================================
     $html = view('sale.partial_payment_pdf', [
         'sale' => $sale,
@@ -1948,6 +1899,7 @@ public function partialPaymentPdf($id)
         'customerTotalDue' => $customerTotalDue,
         'oldProducts' => $oldProducts,
         'oldTotal' => $oldTotal,
+        'lastSalesData' => $lastSalesData,
         'lastTransactions' => $lastTransactions,
         'lastTransactionDebit' => $lastTransactionDebit,
         'lastTransactionCredit' => $lastTransactionCredit,
@@ -1955,10 +1907,11 @@ public function partialPaymentPdf($id)
     ])->render();
 
     // =========================================
-    // 10. BANGLA FONT CHECK
+    // 12. BANGLA FONT CHECK
     // =========================================
     $fontPath = public_path('fonts');
     $fontFile = $fontPath . '/SolaimanLipi.ttf';
+
     if (!file_exists($fontFile)) {
         throw new \RuntimeException(
             'SolaimanLipi.ttf ফন্ট পাওয়া যায়নি: ' . $fontFile
@@ -1966,12 +1919,14 @@ public function partialPaymentPdf($id)
     }
 
     // =========================================
-    // 11. MPDF CONFIGURATION
+    // 13. MPDF CONFIGURATION
     // =========================================
     $defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
     $defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
+
     $fontDirs = $defaultConfig['fontDir'];
     $fontData = $defaultFontConfig['fontdata'];
+
     $fontData['solaimanlipi'] = [
         'R' => 'SolaimanLipi.ttf',
         'useOTL' => 0xFF,
@@ -1984,9 +1939,6 @@ public function partialPaymentPdf($id)
         mkdir($tempDir, 0755, true);
     }
 
-    // =========================================
-    // 12. CREATE MPDF
-    // =========================================
     $mpdf = new \Mpdf\Mpdf([
         'mode' => 'utf-8',
         'format' => 'A4',
@@ -1997,7 +1949,6 @@ public function partialPaymentPdf($id)
             $fontDirs,
             [$fontPath]
         ),
-
         'fontdata' => $fontData,
         'default_font' => 'solaimanlipi',
         'default_font_size' => 11,
@@ -2009,6 +1960,7 @@ public function partialPaymentPdf($id)
     ]);
 
     $mpdf->SetTitle('আংশিক পেমেন্ট / লেজার বিবরণী');
+
     $mpdf->SetAuthor(
         $companyInfo->company_name_bangla
             ?? $companyInfo->company_name_english
@@ -2016,12 +1968,12 @@ public function partialPaymentPdf($id)
     );
 
     // =========================================
-    // 13. WRITE HTML
+    // 14. WRITE HTML
     // =========================================
     $mpdf->WriteHTML($html);
 
     // =========================================
-    // 14. OUTPUT PDF
+    // 15. OUTPUT PDF
     // =========================================
     $fileName = 'Partial_Payment_' . $sale->invoice_no . '.pdf';
 
@@ -2034,6 +1986,497 @@ public function partialPaymentPdf($id)
     ]);
 }
 
+
+// public function partialPaymentPdf($id)
+// {
+//     // =========================================
+//     // 1. SALE, CUSTOMER & COMPANY
+//     // =========================================
+//     $sale = Sales::with([
+//         'customer',
+//         'details.product',
+//         'oldProductPurchases.details.oldProduct',
+//         'receivedPayments',
+//     ])->findOrFail($id);
+
+//     $companyInfo = DB::table('company_info')->first();
+
+//     // =========================================
+//     // 2. OLD PRODUCT TOTAL HELPER
+//     // =========================================
+//     $getOldProductTotal = function ($sale) {
+//         $total = 0;
+
+//         foreach ($sale->oldProductPurchases ?? [] as $purchase) {
+//             foreach ($purchase->details ?? [] as $item) {
+//                 $qty = (float) ($item->qty ?? 0);
+//                 $price = (float) ($item->price ?? 0);
+
+//                 $total += $qty * $price;
+//             }
+//         }
+
+//         return round($total, 2);
+//     };
+
+//     // =========================================
+//     // 3. CUSTOMER ADVANCE & ALLOCATIONS
+//     // =========================================
+//     $advancePayments = SalesReceived::with('allocations')
+//         ->where('customer_id', $sale->customer_id)
+//         ->whereNull('sale_id')
+//         ->get();
+
+//     $advanceIds = $advancePayments->pluck('id');
+
+//     $totalAdvance = round(
+//         (float) $advancePayments->sum('amount'),
+//         2
+//     );
+
+//     $allocationBySale = collect();
+//     $totalAllocatedAdvance = 0;
+
+//     if ($advanceIds->isNotEmpty()) {
+//         $allocationQuery = PaymentAllocation::whereIn(
+//             'sales_received_id',
+//             $advanceIds
+//         );
+
+//         $allocationBySale = (clone $allocationQuery)
+//             ->selectRaw('sale_id, SUM(amount) as total')
+//             ->groupBy('sale_id')
+//             ->pluck('total', 'sale_id');
+
+//         $totalAllocatedAdvance = round(
+//             (float) (clone $allocationQuery)->sum('amount'),
+//             2
+//         );
+//     }
+
+//     // অবণ্টিত Advance
+//     $unallocatedAdvance = round(
+//         max(0, $totalAdvance - $totalAllocatedAdvance),
+//         2
+//     );
+
+//     // =========================================
+//     // 4. CURRENT INVOICE CALCULATION
+//     // =========================================
+//     $discount = (float) ($sale->discount_amount ?? 0);
+
+//     $oldTotal = $getOldProductTotal($sale);
+
+//     $netTotal = round(
+//         (float) ($sale->total_amount ?? 0),
+//         2
+//     );
+
+//     // সরাসরি এই ইনভয়েসে জমা
+//     $receivedTotal = round(
+//         (float) $sale->receivedPayments->sum('amount'),
+//         2
+//     );
+
+//     // Sales table-এর Paid Amount
+//     $salePaidAmount = (float) ($sale->paid_amount ?? 0);
+
+//     // পুরাতন পণ্যের মূল্য বাদ দিয়ে প্রকৃত Paid
+//     $actualSalePaid = max(
+//         0,
+//         $salePaidAmount - $oldTotal
+//     );
+
+//     // বর্তমান ইনভয়েসে Advance Allocation
+//     $currentAllocatedAdvance = round(
+//         (float) ($allocationBySale[$sale->id] ?? 0),
+//         2
+//     );
+
+//     $totalPaid = round(
+//         $actualSalePaid
+//         + $receivedTotal
+//         + $currentAllocatedAdvance,
+//         2
+//     );
+
+//     $currentDue = round(
+//         $netTotal - $totalPaid,
+//         2
+//     );
+
+//     // =========================================
+//     // 5. PREVIOUS INVOICE CALCULATION
+//     // =========================================
+//     $previousSales = Sales::with([
+//         'receivedPayments',
+//         'oldProductPurchases.details.oldProduct',
+//     ])
+//         ->where('customer_id', $sale->customer_id)
+//         ->where('id', '!=', $sale->id)
+//         ->get();
+
+//     $previousDue = 0;
+
+//     foreach ($previousSales as $prev) {
+//         $prevOldTotal = $getOldProductTotal($prev);
+
+//         $prevReceived = round(
+//             (float) $prev->receivedPayments->sum('amount'),
+//             2
+//         );
+
+//         $prevNet = round(
+//             (float) ($prev->total_amount ?? 0),
+//             2
+//         );
+
+//         $prevSalePaid = (float) ($prev->paid_amount ?? 0);
+
+//         $prevActualPaid = max(
+//             0,
+//             $prevSalePaid - $prevOldTotal
+//         );
+
+//         $prevAllocatedAdvance = round(
+//             (float) ($allocationBySale[$prev->id] ?? 0),
+//             2
+//         );
+
+//         $prevPaid = round(
+//             $prevActualPaid
+//             + $prevReceived
+//             + $prevAllocatedAdvance,
+//             2
+//         );
+
+//         $previousDue += (
+//             $prevNet - $prevPaid
+//         );
+//     }
+
+//     // অবণ্টিত Advance একবারই বাদ
+//     $previousDue = round(
+//         $previousDue - $unallocatedAdvance,
+//         2
+//     );
+
+//     // =========================================
+//     // 6. CUSTOMER TOTAL DUE
+//     // =========================================
+//     $previousDue = round($previousDue, 2);
+
+//     $customerTotalDue = round(
+//         $previousDue + $currentDue,
+//         2
+//     );
+
+//     $totalDue = $customerTotalDue;
+
+//     // =========================================
+//     // 7. OLD PRODUCTS
+//     // =========================================
+//     $oldProducts = collect();
+
+//     foreach ($sale->oldProductPurchases ?? [] as $purchase) {
+//         foreach ($purchase->details ?? [] as $item) {
+//             $qty = (float) ($item->qty ?? 0);
+//             $price = (float) ($item->price ?? 0);
+
+//             $line = round($qty * $price, 2);
+
+//             $oldProducts->push((object) [
+//                 'product_name' => $item->oldProduct->product_name
+//                     ?? 'Old Product',
+//                 'qty' => $qty,
+//                 'price' => $price,
+//                 'total' => $line,
+//             ]);
+//         }
+//     }
+
+//     // =========================================
+//     // 8. LAST 10 CUSTOMER TRANSACTIONS
+//     // =========================================
+//     $allCustomerSales = Sales::with([
+//         'details.product',
+//         'receivedPayments',
+//         'oldProductPurchases.details.oldProduct',
+//     ])
+//         ->where('customer_id', $sale->customer_id)
+//         ->get();
+
+//     $lastTransactions = collect();
+
+//     // -----------------------------------------
+//     // A. SALES + INITIAL PAYMENT + INVOICE PAYMENT
+//     // -----------------------------------------
+//     foreach ($allCustomerSales as $s) {
+
+//         $oldProductTotal = $getOldProductTotal($s);
+
+//         $saleNet = round(
+//             (float) ($s->total_amount ?? 0),
+//             2
+//         );
+
+//         // বিক্রিত পণ্যের বিস্তারিত
+//         $transactionProducts = collect();
+
+//         foreach ($s->details ?? [] as $detail) {
+
+//             $qty = (float) ($detail->qty ?? 0);
+//             $price = (float) ($detail->price ?? 0);
+
+//             $lineTotal = round($qty * $price, 2);
+
+//             $transactionProducts->push([
+//                 'product_name' => $detail->product->product_name
+//                     ?? 'পণ্যের নাম পাওয়া যায়নি',
+
+//                 'qty' => $qty,
+
+//                 'unit' => $detail->unit ?? '',
+
+//                 'price' => $price,
+
+//                 'total' => $lineTotal,
+//             ]);
+//         }
+
+//         // বিক্রয়
+//         $lastTransactions->push([
+//             'date' => $s->sale_date,
+//             'sort_id' => $s->id,
+//             'sort_order' => 1,
+//             'invoice' => $s->invoice_no ?? '',
+//             'description' => 'বিক্রয়',
+//             'payment_method' => $s->payment_method ?? '',
+//             'tracking_no' => '',
+//             'debit' => $saleNet,
+//             'credit' => 0,
+
+//             // নতুন: বিক্রিত পণ্যের তালিকা
+//             'products' => $transactionProducts,
+//         ]);
+
+//         // প্রাথমিক জমা
+//         $initialPaid = max(
+//             0,
+//             (float) ($s->paid_amount ?? 0) - $oldProductTotal
+//         );
+
+//         if ($initialPaid > 0) {
+//             $lastTransactions->push([
+//                 'date' => $s->sale_date,
+//                 'sort_id' => $s->id,
+//                 'sort_order' => 2,
+//                 'invoice' => $s->invoice_no ?? '',
+//                 'description' => 'প্রাথমিক জমা',
+//                 'payment_method' => $s->payment_method ?? '',
+//                 'tracking_no' => '',
+//                 'debit' => 0,
+//                 'credit' => $initialPaid,
+//                 'products' => collect(),
+//             ]);
+//         }
+
+//         // ইনভয়েসের বিপরীতে পরবর্তী জমা
+//         foreach ($s->receivedPayments as $payment) {
+//             $lastTransactions->push([
+//                 'date' => $payment->received_date,
+//                 'sort_id' => $payment->id,
+//                 'sort_order' => 3,
+//                 'invoice' => $s->invoice_no ?? '',
+//                 'description' => 'ইনভয়েস জমা',
+//                 'payment_method' => $payment->received_method ?? '',
+//                 'tracking_no' => $payment->tracking_no ?? '',
+//                 'debit' => 0,
+//                 'credit' => (float) ($payment->amount ?? 0),
+//                 'products' => collect(),
+//             ]);
+//         }
+//     }
+
+//     // -----------------------------------------
+//     // B. INVOICE-LESS ADVANCE PAYMENTS
+//     // -----------------------------------------
+//     foreach ($advancePayments as $payment) {
+
+//         $allocatedAmount = round(
+//             (float) $payment->allocations->sum('amount'),
+//             2
+//         );
+
+//         $description = 'অগ্রিম জমা';
+
+//         if ($allocatedAmount > 0) {
+//             $description .= ' (বরাদ্দ: '
+//                 . number_format($allocatedAmount, 2)
+//                 . ')';
+//         }
+
+//         $lastTransactions->push([
+//             'date' => $payment->received_date,
+//             'sort_id' => $payment->id,
+//             'sort_order' => 3,
+//             'invoice' => '',
+//             'description' => $description,
+//             'payment_method' => $payment->received_method ?? '',
+//             'tracking_no' => $payment->tracking_no ?? '',
+//             'debit' => 0,
+//             'credit' => (float) ($payment->amount ?? 0),
+//             'products' => collect(),
+//         ]);
+//     }
+
+//     // -----------------------------------------
+//     // C. SORT LATEST TRANSACTIONS FIRST
+//     // -----------------------------------------
+//     $lastTransactions = $lastTransactions
+//         ->sort(function ($a, $b) {
+
+//             $dateA = $a['date']
+//                 ? (strtotime((string) $a['date']) ?: 0)
+//                 : 0;
+
+//             $dateB = $b['date']
+//                 ? (strtotime((string) $b['date']) ?: 0)
+//                 : 0;
+
+//             if ($dateA !== $dateB) {
+//                 return $dateB <=> $dateA;
+//             }
+
+//             if ($a['sort_order'] !== $b['sort_order']) {
+//                 return $b['sort_order'] <=> $a['sort_order'];
+//             }
+
+//             return $b['sort_id'] <=> $a['sort_id'];
+//         })
+//         ->take(10)
+//         ->values();
+
+//     // -----------------------------------------
+//     // D. LAST 10 TRANSACTIONS TOTAL
+//     // -----------------------------------------
+//     $lastTransactionDebit = round(
+//         (float) $lastTransactions->sum('debit'),
+//         2
+//     );
+
+//     $lastTransactionCredit = round(
+//         (float) $lastTransactions->sum('credit'),
+//         2
+//     );
+
+//     $lastTransactionDue = round(
+//         $lastTransactionDebit - $lastTransactionCredit,
+//         2
+//     );
+
+//     // =========================================
+//     // 9. BLADE VIEW
+//     // =========================================
+//     $html = view('sale.partial_payment_pdf', [
+//         'sale' => $sale,
+//         'companyInfo' => $companyInfo,
+//         'discount' => $discount,
+//         'receivedTotal' => $receivedTotal,
+//         'netTotal' => $netTotal,
+//         'totalPaid' => $totalPaid,
+//         'currentDue' => $currentDue,
+//         'previousDue' => $previousDue,
+//         'totalDue' => $totalDue,
+//         'customerTotalDue' => $customerTotalDue,
+//         'oldProducts' => $oldProducts,
+//         'oldTotal' => $oldTotal,
+//         'lastTransactions' => $lastTransactions,
+//         'lastTransactionDebit' => $lastTransactionDebit,
+//         'lastTransactionCredit' => $lastTransactionCredit,
+//         'lastTransactionDue' => $lastTransactionDue,
+//     ])->render();
+
+//     // =========================================
+//     // 10. BANGLA FONT CHECK
+//     // =========================================
+//     $fontPath = public_path('fonts');
+//     $fontFile = $fontPath . '/SolaimanLipi.ttf';
+
+//     if (!file_exists($fontFile)) {
+//         throw new \RuntimeException(
+//             'SolaimanLipi.ttf ফন্ট পাওয়া যায়নি: ' . $fontFile
+//         );
+//     }
+
+//     // =========================================
+//     // 11. MPDF CONFIGURATION
+//     // =========================================
+//     $defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
+
+//     $defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
+
+//     $fontDirs = $defaultConfig['fontDir'];
+//     $fontData = $defaultFontConfig['fontdata'];
+
+//     $fontData['solaimanlipi'] = [
+//         'R' => 'SolaimanLipi.ttf',
+//         'useOTL' => 0xFF,
+//         'useKashida' => 75,
+//     ];
+
+//     $tempDir = storage_path('app/mpdf-temp');
+
+//     if (!is_dir($tempDir)) {
+//         mkdir($tempDir, 0755, true);
+//     }
+
+//     $mpdf = new \Mpdf\Mpdf([
+//         'mode' => 'utf-8',
+//         'format' => 'A4',
+//         'orientation' => 'P',
+//         'autoScriptToLang' => true,
+//         'autoLangToFont' => true,
+//         'fontDir' => array_merge(
+//             $fontDirs,
+//             [$fontPath]
+//         ),
+//         'fontdata' => $fontData,
+//         'default_font' => 'solaimanlipi',
+//         'default_font_size' => 11,
+//         'margin_top' => 10,
+//         'margin_bottom' => 10,
+//         'margin_left' => 10,
+//         'margin_right' => 10,
+//         'tempDir' => $tempDir,
+//     ]);
+
+//     $mpdf->SetTitle('আংশিক পেমেন্ট / লেজার বিবরণী');
+
+//     $mpdf->SetAuthor(
+//         $companyInfo->company_name_bangla
+//             ?? $companyInfo->company_name_english
+//             ?? 'NTC Inventory'
+//     );
+
+//     // =========================================
+//     // 12. WRITE HTML
+//     // =========================================
+//     $mpdf->WriteHTML($html);
+
+//     // =========================================
+//     // 13. OUTPUT PDF
+//     // =========================================
+//     $fileName = 'Partial_Payment_' . $sale->invoice_no . '.pdf';
+
+//     $pdfContent = $mpdf->Output($fileName, 'S');
+
+//     return response($pdfContent, 200, [
+//         'Content-Type' => 'application/pdf',
+//         'Content-Disposition' =>
+//             'inline; filename="' . $fileName . '"',
+//     ]);
+// }
 
 
 public function transactionHistory(Request $request)

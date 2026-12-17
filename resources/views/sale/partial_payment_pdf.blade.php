@@ -1,92 +1,71 @@
 
 @php
-    // =========================================
-    // BANGLA NUMBER CONVERTER
-    // =========================================
+    // ================= বাংলা কনভার্টার হেল্পার =================
     $bn = function ($num, $decimals = 2) {
         $num = is_numeric($num) ? (float) $num : 0;
+        $formatted = number_format($num, $decimals);
 
-        $formatted = number_format($num, $decimals, '.', ',');
+        $en = ['0','1','2','3','4','5','6','7','8','9','.',','];
+        $bnChars = ['০','১','২','৩','৪','৫','৬','৭','৮','৯','.','،'];
 
-        return str_replace(
-            ['0','1','2','3','4','5','6','7','8','9'],
-            ['০','১','২','৩','৪','৫','৬','৭','৮','৯'],
-            $formatted
-        );
+        return str_replace($en, $bnChars, $formatted);
     };
 
-    // =========================================
-    // BANGLA PHONE
-    // =========================================
     $bnPhone = function ($num) {
         if (empty($num)) {
             return '';
         }
 
-        return str_replace(
-            ['0','1','2','3','4','5','6','7','8','9'],
-            ['০','১','২','৩','৪','৫','৬','৭','৮','৯'],
-            (string) $num
-        );
+        $en = ['0','1','2','3','4','5','6','7','8','9'];
+        $bnChars = ['০','১','২','৩','৪','৫','৬','৭','৮','৯'];
+
+        return str_replace($en, $bnChars, (string) $num);
     };
 
-    // =========================================
-    // BANGLA DATE
-    // =========================================
     $bnDate = function ($date) {
         if (empty($date)) {
             return '';
         }
 
-        try {
-            $formatted = \Carbon\Carbon::parse($date)
-                ->timezone('Asia/Dhaka')
-                ->format('d-m-Y');
+        $formatted = \Carbon\Carbon::parse($date)->format('d-m-Y');
 
-            return str_replace(
-                ['0','1','2','3','4','5','6','7','8','9'],
-                ['০','১','২','৩','৪','৫','৬','৭','৮','৯'],
-                $formatted
-            );
-        } catch (\Throwable $e) {
-            return '';
-        }
+        $en = ['0','1','2','3','4','5','6','7','8','9'];
+        $bnChars = ['০','১','২','৩','৪','৫','৬','৭','৮','৯'];
+
+        return str_replace($en, $bnChars, $formatted);
     };
 
-    // =========================================
-    // BANGLA INVOICE
-    // =========================================
     $bnInv = function ($invoice) {
         if (empty($invoice)) {
             return '';
         }
 
-        $invoice = str_ireplace('INV-', '', (string) $invoice);
-
-        return str_replace(
-            ['0','1','2','3','4','5','6','7','8','9'],
-            ['০','১','২','৩','৪','৫','৬','৭','৮','৯'],
+        $invoice = str_replace(
+            ['INV-', 'inv-', 'Inv-'],
+            '',
             $invoice
         );
+
+        $en = ['0','1','2','3','4','5','6','7','8','9'];
+        $bnChars = ['০','১','২','৩','৪','৫','৬','৭','৮','৯'];
+
+        return str_replace($en, $bnChars, (string) $invoice);
     };
 
-    // =========================================
-    // UNIT CONVERTER
-    // =========================================
+    // ================= ইউনিট ম্যাপ =================
     $unitMap = [
-        'PC'   => 'প্যাকেট',
-        'PCS'  => 'টি',
-        'SET'  => 'সেট',
-        'KG'   => 'কেজি',
-        'KGS'  => 'কেজি',
-        'BOX'  => 'বক্স',
-        'DGN'  => 'ডজন',
-        'JOR'  => 'জোড়া',
-        'GUR'  => 'গুরুস',
-        'DRM'  => 'ড্রাম',
+        'PC' => 'টি',
+        'PCS' => 'টি',
+        'SET' => 'সেট',
+        'KG' => 'কেজি',
+        'KGS' => 'কেজি',
+        'BOX' => 'বক্স',
+        'DGN' => 'ডজন',
+        'JOR' => 'জোড়া',
+        'GUR' => 'গুরুস',
+        'DRM' => 'ড্রাম',
         'DRAM' => 'ড্রাম',
-        'PAC'  => 'প্যাকেট',
-        'Goj'  => 'গজ',
+        'PAC' => 'প্যাকেট',
     ];
 
     $bnUnit = function ($unit) use ($unitMap) {
@@ -99,258 +78,122 @@
         return $unitMap[$key] ?? $unit;
     };
 
-    // =========================================
-    // COMPANY INFORMATION
-    // =========================================
-    $companyName = $companyInfo->company_name_bangla
-        ?? 'নাফিস ট্রেড কর্পোরেশন';
+    // ================= নিরাপদ ডেটা =================
+    $oldProducts = collect($oldProducts ?? []);
+    $lastSalesData = collect($lastSalesData ?? []);
+    $saleDetails = collect($sale->details ?? []);
 
-    $companyAddress = $companyInfo->company_address_bangla
-        ?? 'কালিবাড়ী রোড, মনিরামপুর, শাহজাদপুর, সিরাজগঞ্জ';
+    $previousDue = (float) ($previousDue ?? 0);
+    $currentDue = (float) ($currentDue ?? 0);
+    $netTotal = (float) ($netTotal ?? 0);
+    $totalPaid = (float) ($totalPaid ?? 0);
 
-    $companyPhone = $companyInfo->phone_bangla
-        ?? $companyInfo->phone_english
-        ?? '০১৭১২৪০৭০৪২, ০১৫৫১৮০৬১০২';
+    // বর্তমান চালান ও পূর্ববর্তী বাকি মিলিয়ে সর্বমোট বাকি
+    $grandDue = $previousDue + $currentDue;
 
-    $companyEmail = $companyInfo->email ?? 'nahidtn@gmail.com';
+    // ================= সর্বশেষ ১০টি বিক্রয়ের মোট হিসাব =================
+    $totalSaleAmount = $lastSalesData->sum(function ($row) {
+        return (float) ($row['total'] ?? 0);
+    });
 
-    // =========================================
-    // LOGO
-    // =========================================
-    $logoPath = public_path(
-        $companyInfo->logo ?? 'images/logo.png'
-    );
+    $totalSalePaid = $lastSalesData->sum(function ($row) {
+        return (float) ($row['paid'] ?? 0);
+    });
 
-    $logoBase64 = null;
+    $totalSaleDue = $lastSalesData->sum(function ($row) {
+        return (float) ($row['due'] ?? 0);
+    });
 
-    if (file_exists($logoPath)) {
-        $extension = strtolower(
-            pathinfo($logoPath, PATHINFO_EXTENSION)
-        );
-
-        $mime = match ($extension) {
-            'jpg', 'jpeg' => 'image/jpeg',
-            'gif' => 'image/gif',
-            default => 'image/png',
-        };
-
-        $logoBase64 = 'data:' . $mime . ';base64,' .
-            base64_encode(file_get_contents($logoPath));
-    }
+    $sl = 1;
+    $productTotal = 0;
 @endphp
 
-<style>
-    * {
-        font-family: solaimanlipi;
-    }
+<div style="width:100%; font-family:solaimanlipi;">
 
-    body {
-        font-family: solaimanlipi;
-        font-size: 12px;
-        color: #222;
-        line-height: 1.4;
-    }
-
-    table {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    th, td {
-        vertical-align: middle;
-    }
-
-    .company-header {
-        width: 100%;
-        border-bottom: 2px solid #000;
-        padding-bottom: 7px;
-        margin-bottom: 8px;
-    }
-
-    .company-header td {
-        border: none;
-        vertical-align: middle;
-    }
-
-    .company-name {
-        font-size: 20px;
-        font-weight: bold;
-        line-height: 1.5;
-    }
-
-    .company-info {
-        font-size: 12px;
-        line-height: 1.5;
-    }
-
-    .report-title {
-        text-align: center;
-        font-size: 17px;
-        font-weight: bold;
-        margin: 6px 0;
-    }
-
-    .info-table td {
-        border: none;
-        padding: 2px 4px;
-        font-size: 13px;
-    }
-
-    .section-title {
-        font-size: 14px;
-        font-weight: bold;
-        margin: 7px 0 3px 0;
-    }
-
-    .data-table th,
-    .data-table td {
-        border: 1px solid #999;
-        padding: 3px 5px;
-        font-size: 12px;
-        line-height: 1.3;
-    }
-
-    .data-table th {
-        background: #eeeeee;
-        font-weight: bold;
-        text-align: center;
-    }
-
-    .total-row {
-        font-weight: bold;
-        background: #e9ecef;
-    }
-
-    .summary-table td {
-        border: none;
-        padding: 3px 5px;
-        font-size: 13px;
-    }
-
-    .summary-total {
-        font-weight: bold;
-        background: #eeeeee;
-    }
-
-    .text-center {
-        text-align: center;
-    }
-
-    .text-right {
-        text-align: right;
-    }
-
-    .current-row {
-        background: #fff3cd;
-    }
-</style>
-
-<div style="width:100%;">
-
-    {{-- =====================================
-         COMPANY HEADER
-    ====================================== --}}
-    <table class="company-header">
+    <!-- ================= হেডার শুরু ================= -->
+    <table style="width:100%; border-collapse:collapse; margin-bottom:10px; border-bottom:2px solid #000; padding-bottom:10px;">
         <tr>
-            <td style="width:20%; text-align:left;">
-                @if($logoBase64)
-                    <img
-                        src="{{ $logoBase64 }}"
-                        alt="NTC Logo"
-                        style="height:60px; width:auto;"
-                    >
-                @endif
+            <td style="width:20%; vertical-align:middle; text-align:left; border:none;">
+                <img src="{{ public_path('images/logo.png') }}"
+                     alt="NTC Logo"
+                     style="height:60px; width:auto;">
             </td>
 
-            <td style="width:80%; text-align:center;">
-                <div class="company-name">
-                    {{ $companyName }}
+            <td style="width:80%; vertical-align:middle; text-align:center; border:none; line-height:1.4;">
+                <div style="font-size:20px; font-weight:bold; color:#000;">
+                    নাফিস ট্রেড কর্পোরেশন
                 </div>
 
-                <div class="company-info">
-                    {{ $companyAddress }}
+                <div style="font-size:13px; color:#333;">
+                    কালিবাড়ী রোড, মনিরামপুর, শাহজাদপুর, সিরাজগঞ্জ
                 </div>
 
-                <div class="company-info">
-                    মোবাইল: {{ $companyPhone }}
-                </div>
-
-                <div class="company-info">
-                    ইমেইল: {{ $companyEmail }}
+                <div style="font-size:13px; color:#333;">
+                    মোবাইল: ০১৭১২৪০৭০৪২, ০১৫৫১৮০৬১০২ |
+                    ইমেইল: nahidtn@gmail.com
                 </div>
             </td>
         </tr>
     </table>
+    <!-- ================= হেডার শেষ ================= -->
 
-    {{-- =====================================
-         REPORT TITLE
-    ====================================== --}}
-    <div class="report-title">
+    <h3 style="text-align:center; margin:4px 0; font-size:18px; font-weight:bold; line-height:1.2;">
         আংশিক পেমেন্ট / লেজার বিবরণী
-    </div>
+    </h3>
 
-    {{-- =====================================
-         CUSTOMER INFORMATION
-    ====================================== --}}
-    <table class="info-table">
+    <!-- ================= ক্রেতার তথ্য ================= -->
+    <table style="width:100%; border-collapse:collapse; margin:4px 0; border:none;">
         <tr>
-            <td style="width:60%;">
+            <td style="border:none; padding:1px 0; width:60%; font-size:14px; line-height:1.25;">
                 <strong>চালান নম্বর:</strong>
-                {{ $bnInv($sale->invoice_no) }}
+                {{ $bnInv($sale->invoice_no ?? '') }}
             </td>
 
-            <td style="width:40%;">
+            <td style="border:none; padding:1px 0; width:40%; font-size:14px; line-height:1.25;">
                 <strong>তারিখ:</strong>
-                {{ $bnDate($sale->sale_date) }}
+                {{ $bnDate($sale->sale_date ?? null) }}
             </td>
         </tr>
 
         <tr>
-            <td>
+            <td style="border:none; padding:1px 0; width:60%; font-size:14px; line-height:1.25;">
                 <strong>ক্রেতা:</strong>
                 {{ $sale->customer->customer_name ?? 'N/A' }}
             </td>
 
-            <td>
+            <td style="border:none; padding:1px 0; width:40%; font-size:14px; line-height:1.25;">
                 <strong>মোবাইল:</strong>
                 {{ $bnPhone($sale->customer->mobile ?? '') }}
             </td>
         </tr>
 
         <tr>
-            <td colspan="2">
+            <td colspan="2" style="border:none; padding:1px 0; font-size:14px; line-height:1.25;">
                 <strong>ঠিকানা:</strong>
                 {{ $sale->customer->address ?? 'N/A' }}
             </td>
         </tr>
     </table>
 
-    {{-- =====================================
-         CURRENT INVOICE PRODUCTS
-    ====================================== --}}
-    <div class="section-title">
+    <!-- ================= বর্তমান চালানের পণ্য ================= -->
+    <h4 style="margin:8px 0 4px 0; font-size:15px; font-weight:bold; line-height:1.2;">
         <u>বর্তমান চালানের পণ্যসমূহঃ</u>
-    </div>
+    </h4>
 
-    @php
-        $sl = 1;
-        $productTotal = 0;
-    @endphp
-
-    <table class="data-table">
+    <table style="width:100%; border-collapse:collapse;">
         <thead>
-            <tr>
-                <th width="7%">ক্রমিক</th>
-                <th width="35%">পণ্যের নাম</th>
-                <th width="12%">পরিমাণ</th>
-                <th width="12%">একক</th>
-                <th width="16%">দর</th>
-                <th width="18%">মোট</th>
+            <tr style="background-color:#f0f0f0;">
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">ক্রমিক</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">পণ্যের নাম</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">পরিমাণ</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">একক</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">দর</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">মোট</th>
             </tr>
         </thead>
 
         <tbody>
-            @foreach($sale->details as $item)
+            @forelse($saleDetails as $item)
                 @php
                     $line = (float) ($item->qty ?? 0)
                         * (float) ($item->price ?? 0);
@@ -359,237 +202,214 @@
                 @endphp
 
                 <tr>
-                    <td class="text-center">
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
                         {{ $bn($sl++, 0) }}
                     </td>
 
-                    <td>
+                    <td style="border:1px solid #999; padding:2px 5px; font-size:14px;">
                         {{ $item->product->product_name ?? 'N/A' }}
                     </td>
 
-                    <td class="text-right">
-                        {{ $bn($item->qty) }}
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($item->qty ?? 0) }}
                     </td>
 
-                    <td class="text-center">
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
                         {{ $bnUnit($item->unit ?? 'PC') }}
                     </td>
 
-                    <td class="text-right">
-                        {{ $bn($item->price) }}
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($item->price ?? 0) }}
                     </td>
 
-                    <td class="text-right">
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
                         {{ $bn($line) }}
                     </td>
                 </tr>
-            @endforeach
+            @empty
+                <tr>
+                    <td colspan="6" style="border:1px solid #999; padding:5px; text-align:center;">
+                        কোনো পণ্যের তথ্য পাওয়া যায়নি।
+                    </td>
+                </tr>
+            @endforelse
 
-            {{-- OLD PRODUCTS --}}
             @foreach($oldProducts as $item)
                 @php
-                    $productTotal -= (float) $item->total;
+                    $productTotal += (float) ($item->total ?? 0);
                 @endphp
 
                 <tr>
-                    <td class="text-center">
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
                         {{ $bn($sl++, 0) }}
                     </td>
 
-                    <td>
-                        {{ $item->product_name }} (পুরাতন)
+                    <td style="border:1px solid #999; padding:2px 5px; font-size:14px;">
+                        {{ $item->product_name ?? 'N/A' }} (পুরাতন)
                     </td>
 
-                    <td class="text-right">
-                        {{ $bn($item->qty) }}
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($item->qty ?? 0) }}
                     </td>
 
-                    <td class="text-center">-</td>
-
-                    <td class="text-right">
-                        {{ $bn($item->price) }}
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
+                        -
                     </td>
 
-                    <td class="text-right">
-                        (-) {{ $bn($item->total) }}
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($item->price ?? 0) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        (-) {{ $bn($item->total ?? 0) }}
                     </td>
                 </tr>
             @endforeach
 
-            <tr class="total-row">
-                <td colspan="5" class="text-right">
+            <tr style="font-weight:bold; background-color:#e9ecef;">
+                <td colspan="5" style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
                     সর্বমোট:
                 </td>
 
-                <td class="text-right">
+                <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
                     {{ $bn($productTotal) }}
                 </td>
             </tr>
         </tbody>
     </table>
 
-    {{-- =====================================
-         PAYMENT SUMMARY
-    ====================================== --}}
-    <div class="section-title">
+    <!-- ================= পেমেন্টের সারসংক্ষেপ ================= -->
+    {{-- <h4 style="margin:8px 0 4px 0; font-size:15px; font-weight:bold; line-height:1.2;">
         <u>পেমেন্টের সারসংক্ষেপঃ</u>
-    </div>
+    </h4> --}}
 
-    <table class="summary-table">
+    <table style="width:100%; border-collapse:collapse;">
         <tr>
-            <td width="70%" class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 বর্তমান চালানের মোট
             </td>
 
-            <td width="30%" class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 {{ $bn($netTotal) }}
             </td>
         </tr>
 
         <tr>
-            <td class="text-right">
-                পরিশোধিত (চালান নং: {{ $bnInv($sale->invoice_no) }})
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
+                পরিশোধিত (চালান নং: {{ $bnInv($sale->invoice_no ?? '') }})
             </td>
 
-            <td class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 {{ $bn($totalPaid) }}
             </td>
         </tr>
 
         <tr>
-            <td class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 বর্তমান বাকি
             </td>
 
-            <td class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 {{ $bn($currentDue) }}
             </td>
         </tr>
 
         <tr>
-            <td class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 পূর্ববর্তী বাকি
             </td>
 
-            <td class="text-right">
+            <td style="text-align:right; padding:2px 5px; font-size:14px;">
                 {{ $bn($previousDue) }}
             </td>
         </tr>
 
-        <tr class="summary-total">
-            <td class="text-right">
+        <tr style="font-weight:bold; background-color:#f0f0f0;">
+            <td style="text-align:right; padding:2px 5px; font-size:14px; color:#ee0707;">
                 সর্বমোট বাকি
             </td>
 
-            <td class="text-right">
-                {{ $bn($totalDue) }}
+            <td style="text-align:right; padding:2px 5px; font-size:14px; color:#ee0707;">
+                {{ $bn($grandDue) }}
             </td>
         </tr>
     </table>
+<hr style="margin:8px 0; border:none; border-top:1px dashed #999;">
+    <!-- ================= সর্বশেষ ১০টি বিক্রয় ================= -->
+    <h4 style="margin:8px 0 4px 0; font-size:15px; font-weight:bold; line-height:1.2;">
+        <u>সর্বশেষ ১০টি বিক্রয়ঃ</u>
+    </h4>
 
-    {{-- =====================================
-         LAST 10 CUSTOMER TRANSACTIONS
-    ====================================== --}}
-    <h4 style="margin:8px 0 4px 0; font-size:15px; font-weight:bold;">
-    <u>সর্বশেষ ১০টি লেনদেনঃ</u>
-</h4>
+    @php
+        $sl = 1;
+    @endphp
 
-@php
-    $transactionSl = 1;
-@endphp
-
-<table style="width:100%; border-collapse:collapse;">
-    <thead>
-        <tr style="background-color:#f0f0f0;">
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                ক্রমিক
-            </th>
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                তারিখ
-            </th>
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                চালান
-            </th>
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                বিবরণ
-            </th>
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                পেমেন্ট মাধ্যম
-            </th>
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                জমা
-            </th>
-            <th style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                বিক্রয়
-            </th>
-        </tr>
-    </thead>
-
-    <tbody>
-        @forelse($lastTransactions as $row)
-            <tr>
-                <td style="border:1px solid #999; padding:3px 5px; text-align:center; font-size:13px;">
-                    {{ $bn($transactionSl++, 0) }}
-                </td>
-
-                <td style="border:1px solid #999; padding:3px 5px; text-align:center; font-size:13px;">
-                    {{ $bnDate($row['date']) }}
-                </td>
-
-                <td style="border:1px solid #999; padding:3px 5px; text-align:center; font-size:13px;">
-                    {{ $bnInv($row['invoice']) ?: '-' }}
-                </td>
-
-                <td style="border:1px solid #999; padding:3px 5px; font-size:13px;">
-                    {{ $row['description'] }}
-                    @if(!empty($row['tracking_no']))
-                        <br>
-                        <small>ট্র্যাকিং: {{ $row['tracking_no'] }}</small>
-                    @endif
-                </td>
-
-                <td style="border:1px solid #999; padding:3px 5px; text-align:center; font-size:13px;">
-                    {{ $row['payment_method'] ?: '-' }}
-                </td>
-
-                <td style="border:1px solid #999; padding:3px 5px; text-align:right; font-size:13px;">
-                    {{ $row['credit'] > 0 ? $bn($row['credit']) : '-' }}
-                </td>
-
-                <td style="border:1px solid #999; padding:3px 5px; text-align:right; font-size:13px;">
-                    {{ $row['debit'] > 0 ? $bn($row['debit']) : '-' }}
-                </td>
+    <table style="width:100%; border-collapse:collapse;">
+        <thead>
+            <tr style="background-color:#f0f0f0;">
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">ক্রমিক</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">চালান</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">তারিখ</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">মোট</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">পরিশোধিত</th>
+                <th style="border:1px solid #999; padding:2px 5px; font-size:14px;">বাকি</th>
             </tr>
-        @empty
-            <tr>
-                <td colspan="7" style="border:1px solid #999; padding:5px; text-align:center;">
-                    কোনো লেনদেন পাওয়া যায়নি
+        </thead>
+
+        <tbody>
+            @forelse($lastSalesData as $row)
+                <tr @if(!empty($row['is_current'])) style="background-color:#fff3cd;" @endif>
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
+                        {{ $bn($sl++, 0) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
+                        {{ $bnInv($row['invoice'] ?? '') }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px;">
+                        {{ $bnDate($row['date'] ?? null) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($row['total'] ?? 0) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($row['paid'] ?? 0) }}
+                    </td>
+
+                    <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                        {{ $bn($row['due'] ?? 0) }}
+                    </td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="6" style="border:1px solid #999; padding:5px; text-align:center;">
+                        কোনো বিক্রয়ের তথ্য পাওয়া যায়নি।
+                    </td>
+                </tr>
+            @endforelse
+
+            <!-- সর্বশেষ ১০টি বিক্রয়ের যোগফল -->
+            {{-- <tr style="font-weight:bold; background-color:#e9ecef;">
+                <td colspan="3" style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                    সর্বমোট:
                 </td>
-            </tr>
-        @endforelse
 
-        <tr style="font-weight:bold; background-color:#e9ecef;">
-            <td colspan="5" style="border:1px solid #999; padding:3px 5px; text-align:right;">
-                সর্বমোট:
-            </td>
+                <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                    {{ $bn($totalSaleAmount) }}
+                </td>
 
-            <td style="border:1px solid #999; padding:3px 5px; text-align:right;">
-                {{ $bn($lastTransactionCredit) }}
-            </td>
+                <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                    {{ $bn($totalSalePaid) }}
+                </td>
 
-            <td style="border:1px solid #999; padding:3px 5px; text-align:right;">
-                {{ $bn($lastTransactionDebit) }}
-            </td>
-        </tr>
-        <tr>
-            <td colspan="5" style="border:1px solid #999; padding:3px 5px; text-align:right;">
-                মোট বাকি:
-            </td>
-
-            <td colspan="2" style="border:1px solid #999; padding:3px 5px; text-align:right;">
-                {{ $bn($lastTransactionDue) }}
-            </td>
-    </tbody>
-</table>
+                <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px;">
+                    {{ $bn($totalSaleDue) }}
+                </td>
+            </tr> --}}
+        </tbody>
+    </table>
 
 </div>

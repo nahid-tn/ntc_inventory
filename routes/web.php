@@ -342,7 +342,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
         Route::get('/purchase-return/{id}', [PurchaseReturnController::class, 'show'])->name('purchase-return.show');
         Route::get('/purchase-return/{id}/pdf', [PurchaseReturnController::class, 'exportPdf'])->name('purchase-return.pdf');
         Route::get('/purchase-return-report', [PurchaseReturnController::class, 'SuplierReport'])->name('purchase-return.suplierreport');
-        Route::get('/purchase-return-report/pdf', [PurchaseReturnController::class, 'reportPdf'])->name('purchase-return.report_pdf');
+        Route::get('/purchase-return-report/pdf', [PurchaseReturnController::class, 'reportPdf'])->name('purchase-returns.report_pdf');
         Route::get('/report-form', [PurchaseReturnController::class, 'reportForm'])->name('purchase-return.reportform');
         Route::post('/purchase-return-report', [PurchaseReturnController::class, 'generate'])->name('purchase-return.reportgenerate');
         Route::get('/purchase-return-item-report-form', [PurchaseReturnController::class, 'itemWiseReportForm'])->name('purchase-return.item-wise-report-form');

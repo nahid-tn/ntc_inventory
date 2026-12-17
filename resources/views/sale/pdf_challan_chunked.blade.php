@@ -128,11 +128,11 @@
         <table style="width:100%; border-collapse:collapse; margin-top:4px;">
             <thead>
                 <tr style="background-color:#f0f0f0;">
-                    <th style="border:1px solid #999; padding:2px 5px; width:6%; font-size:14px; font-weight:bold; line-height:1.15;">ক্রমিক</th>
-                    <th style="border:1px solid #999; padding:2px 5px; width:39%; font-size:14px; font-weight:bold; line-height:1.15;">পণ্যের নাম</th>
+                    <th style="border:1px solid #999; padding:2px 5px; width:5%; font-size:14px; font-weight:bold; line-height:1.15;">ক্রমিক</th>
+                    <th style="border:1px solid #999; padding:2px 5px; width:45%; font-size:14px; font-weight:bold; line-height:1.15;">পণ্যের নাম</th>
                     <th style="border:1px solid #999; padding:2px 5px; width:15%; font-size:14px; font-weight:bold; line-height:1.15;">পরিমাণ</th>
-                    <th style="border:1px solid #999; padding:2px 5px; width:15%; font-size:14px; font-weight:bold; line-height:1.15;">একক</th>
-                    <th style="border:1px solid #999; padding:2px 5px; width:25%; font-size:14px; font-weight:bold; line-height:1.15;">মন্তব্য</th>
+                    {{-- <th style="border:1px solid #999; padding:2px 5px; width:15%; font-size:14px; font-weight:bold; line-height:1.15;">একক</th> --}}
+                    <th style="border:1px solid #999; padding:2px 5px; width:20%; font-size:14px; font-weight:bold; line-height:1.15;">মন্তব্য</th>
                 </tr>
             </thead>
             <tbody>
@@ -140,8 +140,8 @@
                     <tr>
                         <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;">{{ $bn($sl++, 0) }}</td>
                         <td style="border:1px solid #999; padding:2px 5px; font-size:14px; line-height:1.15;">{{ $item['name'] }}</td>
-                        <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">{{ $bn($item['qty']) }}</td>
-                        <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;">{{ $bnUnit($item['unit']) }}</td>
+                        <td style="border:1px solid #999; padding:2px 5px; text-align:right; font-size:14px; line-height:1.15;">{{ $bn($item['qty']) }} | {{ $bnUnit($item['unit']) }}</td>
+                        {{-- <td style="border:1px solid #999; padding:2px 5px; text-align:center; font-size:14px; line-height:1.15;"></td> --}}
                         <td style="border:1px solid #999; padding:2px 5px; font-size:14px; line-height:1.15;">{{ $item['remarks'] }}</td>
                     </tr>
                 @endforeach

@@ -59,96 +59,7 @@ class PurchaseReturnController extends Controller
         return view('purchase_returns.create', compact('products'));
     }
 
-    /**
-     * Store Return + Reduce Stock
-     */
-    // public function store(Request $request)
-    // {
-    //     $request->validate([
-    //         'invoice_no' => 'required|string|max:255',
-    //         'return_date' => 'required|date',
-    //         'supplier_id' => 'nullable|integer|exists:suppliers,id',
-    //         'note' => 'nullable|string',
-    //         'products' => 'required|array|min:1',
-    //         'products.*.product_id' => 'required|integer|exists:products,id',
-    //         'products.*.qty'   => 'required|decimal:0,2|min:1',
-    //         'products.*.unit' => 'nullable|string|max:50',
-    //         'products.*.price' => 'required|decimal:0,2|min:0',
-    //         'products.*.reason' => 'nullable|string',
-    //     ]);
-
-    //     DB::beginTransaction();
-
-    //     try {
-    //         $grandTotal = 0;
-    //         foreach ($request->products as $item) {
-    //             $grandTotal += ($item['qty'] * $item['price']);
-    //         }
-    //         /**
-    //          * Main Return Entry
-    //          */
-    //         $purchaseReturn = PurchaseReturn::create([
-    //             'invoice_no' => $request->invoice_no,
-    //             'return_date' => $request->return_date,
-    //             'total_amount' => $grandTotal,
-    //             'note' => $request->note,
-    //             'supplier_id' => $request->supplier_id,
-    //         ]);
-
-    //         /**
-    //          * Return Items + Stock Minus
-    //          */
-    //         foreach ($request->products as $item) {
-    //             $product = Product::findOrFail($item['product_id']);
-    //             /**
-    //              * Safety Check
-    //              * বেশি return দিলে error দিবে
-    //              */
-    //             if ($item['qty'] > $product->stock) {
-    //                 throw new \Exception(
-    //                     "Insufficient stock for product: " . $product->product_name
-    //                 );
-    //             }
-    //             $total = $item['qty'] * $item['price'];
-    //             PurchaseReturnItem::create([
-    //                 'purchase_return_id' => $purchaseReturn->id,
-    //                 'product_id' => $item['product_id'],
-    //                 'qty' => $item['qty'],
-    //                 'unit' => $item['unit'] ?? null,
-    //                 'price' => $item['price'],
-    //                 'total' => $total,
-    //                 'reason' => $item['reason'] ?? null,
-    //             ]);
-
-    //             /**
-    //              * IMPORTANT:
-    //              * Return হলে stock কমবে
-    //              */
-    //             $product->decrement('stock', $item['qty']);
-    //             /**
-    //              * Auto status update
-    //              */
-    //             $product->status = $product->stock <= 5
-    //                 ? 'Low Stock'
-    //                 : 'In Stock';
-    //             $product->save();
-    //         }
-
-    //         DB::commit();
-
-    //         return redirect()
-    //             ->route('purchase-return.index')
-    //             ->with('success', 'Purchase Return Created Successfully & Stock Reduced!');
-    //     } catch (\Exception $e) {
-
-    //         DB::rollBack();
-
-    //         return redirect()
-    //             ->back()
-    //             ->withInput()
-    //             ->withErrors($e->getMessage());
-    //     }
-    // }
+   
     public function store(Request $request)
     {
         $request->validate([
@@ -286,87 +197,87 @@ class PurchaseReturnController extends Controller
     }
 
     public function update(Request $request, $id)
-{
-    $request->validate([
-        'invoice_no' => 'required|string|max:255',
-        'return_date' => 'required|date',
-        'supplier_id' => 'nullable|integer|exists:suppliers,id',
-        'note' => 'nullable|string',
-        'transport_cost' => 'nullable|numeric|min:0',
+    {
+        $request->validate([
+            'invoice_no' => 'required|string|max:255',
+            'return_date' => 'required|date',
+            'supplier_id' => 'nullable|integer|exists:suppliers,id',
+            'note' => 'nullable|string',
+            'transport_cost' => 'nullable|numeric|min:0',
 
-        'transport_receive' => 'nullable|file|mimetypes:image/jpeg,image/png,image/webp,application/pdf|max:5120',
+            'transport_receive' => 'nullable|file|mimetypes:image/jpeg,image/png,image/webp,application/pdf|max:5120',
 
-        'items' => 'required|array|min:1',
-        'items.*.product_id' => 'required|integer|exists:products,id',
-        'items.*.qty' => 'required|numeric|min:1',
-        'items.*.unit' => 'nullable|string|max:50',
-        'items.*.price' => 'required|numeric|min:0',
-        'items.*.reason' => 'nullable|string',
-    ]);
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.qty' => 'required|numeric|min:1',
+            'items.*.unit' => 'nullable|string|max:50',
+            'items.*.price' => 'required|numeric|min:0',
+            'items.*.reason' => 'nullable|string',
+        ]);
 
-    DB::transaction(function () use ($request, $id) {
+        DB::transaction(function () use ($request, $id) {
 
-        $return = PurchaseReturn::findOrFail($id);
+            $return = PurchaseReturn::findOrFail($id);
 
-        // ================= FILE UPLOAD ONLY ONCE =================
-        $filePath = $return->transport_receive;
+            // ================= FILE UPLOAD ONLY ONCE =================
+            $filePath = $return->transport_receive;
 
-        if ($request->hasFile('transport_receive')) {
+            if ($request->hasFile('transport_receive')) {
 
-            $file = $request->file('transport_receive');
+                $file = $request->file('transport_receive');
 
-            $folder = public_path('uploads/transport_receive');
+                $folder = public_path('uploads/transport_receive');
 
-            if (!file_exists($folder)) {
-                mkdir($folder, 0777, true);
+                if (!file_exists($folder)) {
+                    mkdir($folder, 0777, true);
+                }
+
+                $fileName = time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
+
+                $file->move($folder, $fileName);
+
+                $filePath = 'uploads/transport_receive/'.$fileName;
             }
 
-            $fileName = time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
-
-            $file->move($folder, $fileName);
-
-            $filePath = 'uploads/transport_receive/'.$fileName;
-        }
-
-        // ================= UPDATE MAIN =================
-        $return->update([
-            'invoice_no' => $request->invoice_no,
-            'return_date' => $request->return_date,
-            'supplier_id' => $request->supplier_id,
-            'note' => $request->note,
-            'transport_cost' => $request->transport_cost ?? 0,
-            'transport_receive' => $filePath,
-        ]);
-
-        // ================= DELETE OLD ITEMS =================
-        $return->items()->delete();
-
-        $totalAmount = 0;
-
-        foreach ($request->items as $item) {
-
-            $total = $item['qty'] * $item['price'];
-            $totalAmount += $total;
-
-            $return->items()->create([
-                'product_id' => $item['product_id'],
-                'qty' => $item['qty'],
-                'unit' => $item['unit'] ?? null,
-                'price' => $item['price'],
-                'total' => $total,
-                'reason' => $item['reason'] ?? null,
+            // ================= UPDATE MAIN =================
+            $return->update([
+                'invoice_no' => $request->invoice_no,
+                'return_date' => $request->return_date,
+                'supplier_id' => $request->supplier_id,
+                'note' => $request->note,
+                'transport_cost' => $request->transport_cost ?? 0,
+                'transport_receive' => $filePath,
             ]);
-        }
 
-        // ================= FINAL TOTAL =================
-        $return->update([
-            'total_amount' => $totalAmount
-        ]);
-    });
+            // ================= DELETE OLD ITEMS =================
+            $return->items()->delete();
 
-    return redirect()->route('purchase-return.index')
-        ->with('success', 'Purchase return updated successfully!');
-}
+            $totalAmount = 0;
+
+            foreach ($request->items as $item) {
+
+                $total = $item['qty'] * $item['price'];
+                $totalAmount += $total;
+
+                $return->items()->create([
+                    'product_id' => $item['product_id'],
+                    'qty' => $item['qty'],
+                    'unit' => $item['unit'] ?? null,
+                    'price' => $item['price'],
+                    'total' => $total,
+                    'reason' => $item['reason'] ?? null,
+                ]);
+            }
+
+            // ================= FINAL TOTAL =================
+            $return->update([
+                'total_amount' => $totalAmount
+            ]);
+        });
+
+        return redirect()->route('purchase-return.index')
+            ->with('success', 'Purchase return updated successfully!');
+    }
 
 
     public function destroy($id)
@@ -520,6 +431,7 @@ class PurchaseReturnController extends Controller
         $mpdf->WriteHTML($html);
         return $mpdf->Output($filename, 'D');
     }
+    
     public function generate(Request $request)
     {
         $request->validate([

@@ -148,15 +148,8 @@ Route::middleware(['auth','admin'])->group(function () {
     Route::get('/sale/{id}/edit', [SalesController::class, 'edit'])->name('sale.edit');
 
     Route::put('/sale/{id}', [SalesController::class, 'update'])->name('sale.update');
-        Route::get('/sale/transaction-history', [
-    SalesController::class,
-    'transactionHistory'
-])->name('sale.transactionHistory');
-Route::get('/sale/transaction-history/pdf/{customerId}', [
-    SalesController::class,
-    'transactionHistoryPdf'
-])->whereNumber('customerId')
-  ->name('sale.transactionHistoryPdf');
+    Route::get('/sale/transaction-history', [SalesController::class,'transactionHistory'])->name('sale.transactionHistory');
+    Route::get('/sale/transaction-history/pdf/{customerId}', [SalesController::class,'transactionHistoryPdf'])->whereNumber('customerId')->name('sale.transactionHistoryPdf');
     Route::get('/sale/{id}', [SalesController::class, 'view'])->name('sale.view');
     Route::get('/sale/{id}/pdf', [SalesController::class, 'downloadPdf'])->name('sale.pdf');
     Route::get('/sale/download-pdf/{id}', [SalesController::class, 'downloadPdf'])->name('sale.downloadPdf');
@@ -203,14 +196,10 @@ Route::get('/sale/transaction-history/pdf/{customerId}', [
     Route::get('/old-sale-report',[OldProductSaleController::class,'profitReport'])->name('oldsale.profitlos_report');
     Route::get('/old-products', [OldProductSaleController::class, 'oldProductIndexList'])->name('oldsale.old_index');
 
-
     Route::get('/profitloss', [ProfitlossController::class, 'profitLoss'])->name('ProfitLos.profitlos');
     Route::get('/profit-loss', [ProfitLossController::class, 'index'])->name('ProfitLos.report');
     Route::get('/reports/profit-loss', [ProfitlossController::class, 'profitLossReport'])->name('reports.profit_loss')->middleware('admin');
     Route::get('/reports/profit-loss/pdf', [ProfitlossController::class, 'profitLossPdf'])->name('reports.profit_loss_pdf');
-
-
-
 
     // Sales Product Replacement Routes
     Route::prefix('replacement')->group(function() {
@@ -240,7 +229,7 @@ Route::get('/sale/transaction-history/pdf/{customerId}', [
     Route::get('/purchase-return/{id}', [PurchaseReturnController::class, 'show'])->name('purchase-return.show');
     Route::get('/purchase-return/{id}/pdf', [PurchaseReturnController::class, 'exportPdf'])->name('purchase-return.pdf');
     Route::get('/purchase-return-report', [PurchaseReturnController::class, 'SuplierReport'])->name('purchase-return.suplierreport');
-    Route::get('/purchase-return-report/pdf', [PurchaseReturnController::class, 'reportPdf'])->name('purchase-return.report_pdf');
+    Route::get('/purchase-return-report/pdf', [PurchaseReturnController::class, 'reportPdf'])->name('purchase-returns.report_pdf');
     Route::get('/report-form', [PurchaseReturnController::class, 'reportForm'])->name('purchase-return.reportform');
     Route::post('/purchase-return-report', [PurchaseReturnController::class,'generate'])->name('purchase-return.reportgenerate');
     Route::get('/purchase-return-item-report-form',[PurchaseReturnController::class,'itemWiseReportForm'])->name('purchase-return.item-wise-report-form');
@@ -249,15 +238,15 @@ Route::get('/sale/transaction-history/pdf/{customerId}', [
     });
 
     Route::prefix('old-product-exchange')->group(function () {
-        Route::get('/',[OldProductExchangeController::class,'index'])->name('old_product_exchange.index');
-        Route::get('/create', [OldProductExchangeController::class, 'create'])->name('old_product_exchange.create');
-        Route::post('/', [OldProductExchangeController::class, 'store'])->name('old_product_exchange.store');
-        Route::get('/{id}', [OldProductExchangeController::class, 'show'])->name('old_product_exchange.show');
-        Route::get('/{id}/edit', [OldProductExchangeController::class, 'edit'])->name('old_product_exchange.edit');
-        Route::put('/{id}', [OldProductExchangeController::class, 'update'])->name('old_product_exchange.update');
-        Route::delete('/{id}', [OldProductExchangeController::class, 'destroy'])->name('old_product_exchange.destroy');
-        Route::get('/{id}/invoice', [OldProductExchangeController::class, 'invoice'])->name('old_product_exchange.invoice');
-        Route::get('/product/{id}', [OldProductExchangeController::class, 'product'])->name('old_product_exchange.product');
+    Route::get('/',[OldProductExchangeController::class,'index'])->name('old_product_exchange.index');
+    Route::get('/create', [OldProductExchangeController::class, 'create'])->name('old_product_exchange.create');
+    Route::post('/', [OldProductExchangeController::class, 'store'])->name('old_product_exchange.store');
+    Route::get('/{id}', [OldProductExchangeController::class, 'show'])->name('old_product_exchange.show');
+    Route::get('/{id}/edit', [OldProductExchangeController::class, 'edit'])->name('old_product_exchange.edit');
+    Route::put('/{id}', [OldProductExchangeController::class, 'update'])->name('old_product_exchange.update');
+    Route::delete('/{id}', [OldProductExchangeController::class, 'destroy'])->name('old_product_exchange.destroy');
+    Route::get('/{id}/invoice', [OldProductExchangeController::class, 'invoice'])->name('old_product_exchange.invoice');
+    Route::get('/product/{id}', [OldProductExchangeController::class, 'product'])->name('old_product_exchange.product');
     });
 
     // Route::get('/',[ExpenseController::class,'index'])->name('expense.index');

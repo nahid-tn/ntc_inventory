@@ -14,6 +14,7 @@ use Mpdf\Config\FontVariables;
 use Illuminate\Support\Facades\DB;
 use Mpdf\Mpdf;
 
+
 class ProductReplacementController extends Controller
 {
     public function index()
@@ -133,14 +134,6 @@ class ProductReplacementController extends Controller
             ->with('success', 'Replacement সংরক্ষিত হয়েছে। মূল Sales Invoice অপরিবর্তিত আছে।');
     }
 
-    // public function view($id)
-    // {
-    //     $replacement = ProductReplacement::with(['sale.customer', 'saleDetail', 'oldProduct', 'newProduct'])->findOrFail($id);
-    //     $oldSaleDetail = $replacement->saleDetail ?: SaleDetail::with('product')->where('sale_id', $replacement->sale_id)->where('product_id', $replacement->old_product_id)->first();
-    //     return view('replacement.view', compact('replacement', 'oldSaleDetail'));
-    // }
-
-
     public function view($id)
     {
         $replacement = ProductReplacement::with([
@@ -157,7 +150,6 @@ class ProductReplacementController extends Controller
                 ->first();
 
         $companyInfo = CompanyInfo::first();
-
         return view('replacement.view', compact(
             'replacement',
             'oldSaleDetail',
@@ -244,89 +236,71 @@ class ProductReplacementController extends Controller
         ]));
     }
 
-    // public function invoicePdf($id)
-    // {
-    //     $replacement = ProductReplacement::with(['sale.customer', 'saleDetail', 'oldProduct', 'newProduct'])->findOrFail($id);
-    //     $oldSaleDetail = $replacement->saleDetail ?: SaleDetail::with('product')->where('sale_id', $replacement->sale_id)->where('product_id', $replacement->old_product_id)->first();
-    //     $companyInfo = CompanyInfo::first();
-    //     $html = view('replacement.invoice_pdf', compact('replacement', 'oldSaleDetail', 'companyInfo'))->render();
-    //     $mpdf = new Mpdf(['mode' => 'utf-8', 'format' => 'A4', 'default_font' => 'dejavusans']);
-    //     $mpdf->WriteHTML($html);
-    //     return $mpdf->Output('replacement_invoice_'.$replacement->id.'.pdf', \Mpdf\Output\Destination::DOWNLOAD);
-    // }
+    public function invoicePdf($id)
+    {
+        $replacement = ProductReplacement::with([
+            'sale.customer',
+            'saleDetail.product',
+            'oldProduct',
+            'newProduct',
+        ])->findOrFail($id);
 
-    
+        $oldSaleDetail = $replacement->saleDetail;
 
-public function invoicePdf($id)
-{
-    $replacement = ProductReplacement::with([
-        'sale.customer',
-        'saleDetail.product',
-        'oldProduct',
-        'newProduct',
-    ])->findOrFail($id);
+        if (!$oldSaleDetail && $replacement->sale_id && $replacement->old_product_id) {
+            $oldSaleDetail = SaleDetail::with('product')
+                ->where('sale_id', $replacement->sale_id)
+                ->where('product_id', $replacement->old_product_id)
+                ->first();
+        }
 
-    $oldSaleDetail = $replacement->saleDetail;
+        $companyInfo = CompanyInfo::first();
 
-    if (!$oldSaleDetail && $replacement->sale_id && $replacement->old_product_id) {
-        $oldSaleDetail = SaleDetail::with('product')
-            ->where('sale_id', $replacement->sale_id)
-            ->where('product_id', $replacement->old_product_id)
-            ->first();
-    }
+        $html = view('replacement.invoice_pdf', compact(
+            'replacement',
+            'oldSaleDetail',
+            'companyInfo'
+        ))->render();
+        $defaultConfig = (new ConfigVariables())->getDefaults();
+        $fontDirs = $defaultConfig['fontDir'];
+        $defaultFontConfig = (new FontVariables())->getDefaults();
+        $fontData = $defaultFontConfig['fontdata'];
 
-    $companyInfo = CompanyInfo::first();
+        // Custom Bangla Font Configuration
+        $mpdf = new Mpdf([
+            'mode' => 'utf-8',
+            'format' => 'A4',
 
-    $html = view('replacement.invoice_pdf', compact(
-        'replacement',
-        'oldSaleDetail',
-        'companyInfo'
-    ))->render();
+            'fontDir' => array_merge($fontDirs, [
+                storage_path('fonts'),
+            ]),
 
-    // mPDF-এর Default Font Configuration
-    $defaultConfig = (new ConfigVariables())->getDefaults();
-    $fontDirs = $defaultConfig['fontDir'];
-
-    $defaultFontConfig = (new FontVariables())->getDefaults();
-    $fontData = $defaultFontConfig['fontdata'];
-
-    // Custom Bangla Font Configuration
-    $mpdf = new Mpdf([
-        'mode' => 'utf-8',
-        'format' => 'A4',
-
-        'fontDir' => array_merge($fontDirs, [
-            storage_path('fonts'),
-        ]),
-
-        'fontdata' => $fontData + [
-            'solaimanlipi' => [
-                'R' => 'SolaimanLipi.ttf',
-                'useOTL' => 0xFF,
-                'useKashida' => 75,
+            'fontdata' => $fontData + [
+                'solaimanlipi' => [
+                    'R' => 'SolaimanLipi.ttf',
+                    'useOTL' => 0xFF,
+                    'useKashida' => 75,
+                ],
             ],
-        ],
 
-        'default_font' => 'solaimanlipi',
+            'default_font' => 'solaimanlipi',
+            'margin_left' => 12,
+            'margin_right' => 12,
+            'margin_top' => 12,
+            'margin_bottom' => 12,
+            'tempDir' => storage_path('app/mpdf-temp'),
+        ]);
 
-        'margin_left' => 12,
-        'margin_right' => 12,
-        'margin_top' => 12,
-        'margin_bottom' => 12,
+        $mpdf->autoScriptToLang = true;
+        $mpdf->autoLangToFont = true;
 
-        'tempDir' => storage_path('app/mpdf-temp'),
-    ]);
+        $mpdf->WriteHTML($html);
 
-    $mpdf->autoScriptToLang = true;
-    $mpdf->autoLangToFont = true;
-
-    $mpdf->WriteHTML($html);
-
-    return $mpdf->Output(
-        'replacement_invoice_' . $replacement->id . '.pdf',
-        \Mpdf\Output\Destination::DOWNLOAD
-    );
-}
+        return $mpdf->Output(
+            'replacement_invoice_' . $replacement->id . '.pdf',
+            \Mpdf\Output\Destination::DOWNLOAD
+        );
+    }
 
 
 }
